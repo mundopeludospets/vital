@@ -1,0 +1,1085 @@
+import { z } from "zod";
+import { protectedProcedure, router } from "../_core/trpc";
+import {
+  createOrder,
+  updateOrder,
+  getAllOrders,
+  getOrderByNumber,
+  getOrderById,
+  createOrderItem,
+  getOrderItems,
+  createPayment,
+  getPaymentByOrderId,
+  updatePayment,
+  getCustomerByNumber,
+  createCustomer,
+  getCustomerById,
+  updateCustomer,
+  getAllCustomers,
+  getAllSales,
+  deleteOrderItems,
+  completeOrderDelivery,
+  deductInventoryForOrder,
+  restoreInventoryForOrder,
+  getOrdersByDeliveryPerson,
+  assignDeliveryExtraLoad,
+  getDeliveryExtraLoad,
+  updateDeliveryExtraLoadStatus,
+  getAllUsers,
+  getProductsWithStock,
+  getAllCashOpenings,
+  getAllCashClosures,
+} from "../db";
+import { ensureCustomerRecord } from "./customer_utils";
+import { getLocalDateKey, pad2 } from "../_core/date_utils";
+import { TRPCError } from "@trpc/server";
+
+
+
+export const ordersRouter = router({
+  // Generar próximo número de pedido
+  getNextOrderNumber: protectedProcedure.query(async ({ ctx }) => {
+    if (ctx.user?.role !== "admin") {
+      throw new TRPCError({ code: "FORBIDDEN" });
+    }
+    const allOrders = await getAllOrders(ctx.branchId);
+
+    // Extraer números de los pedidos existentes
+    const orderNumbers = allOrders
+      .map((o: any) => {
+        const match = o.orderNumber?.match(/\d+/);
+        return match ? parseInt(match[0]) : 0;
+      })
+      .filter((n: number) => !isNaN(n) && n > 0);
+
+    // Obtener el número más alto y sumarle 1
+    const maxExisting = orderNumbers.length > 0 ? Math.max(...orderNumbers) : 0;
+    const nextNumber = maxExisting + 1;
+    const paddedNumber = String(nextNumber).padStart(3, "0");
+
+    return { orderNumber: `ORD-${paddedNumber}` };
+  }),
+
+  // Obtener todos los pedidos
+  list: protectedProcedure.query(async ({ ctx }) => {
+    if (ctx.user?.role !== "admin") {
+      throw new TRPCError({ code: "FORBIDDEN" });
+    }
+    return await getAllOrders(ctx.branchId);
+  }),
+
+  // Hoja de reparto del dÃ­a (Admin): pedidos asignados + productos
+  getDeliverySheet: protectedProcedure
+    .input(z.object({
+      deliveryPersonId: z.number(),
+      date: z.string(),
+    }))
+    .query(async ({ ctx, input }) => {
+      if (ctx.user?.role !== "admin") {
+        throw new TRPCError({ code: "FORBIDDEN" });
+      }
+
+      const [orders, customers, sales] = await Promise.all([
+        getAllOrders(ctx.branchId),
+        getAllCustomers(),
+        getAllSales(),
+      ]);
+
+      const customerById = new Map<number, any>((customers as any[]).map((customer: any) => [customer.id, customer]));
+
+      const dayOrders = (orders as any[]).filter((order: any) => {
+        if (order.deliveryPersonId !== input.deliveryPersonId) return false;
+        if (order.status === "cancelled") return false;
+
+        if (order.deliveryDate) return order.deliveryDate === input.date;
+        return getLocalDateKey(order.createdAt) === input.date;
+      });
+
+      const hasPreviousActivity = (order: any) => {
+        const customerId = order.customerId || null;
+        const customer = customerId ? customerById.get(customerId) : null;
+        const clientNumber = customer?.clientNumber || null;
+
+        const orderActivityKey = (value: any) => value?.deliveryDate || getLocalDateKey(value?.createdAt) || null;
+
+        const previousOrder = (orders as any[]).some((other: any) => {
+          if (!other || other.status === "cancelled") return false;
+          if (other.id === order.id) return false;
+          if (customerId && other.customerId === customerId) {
+            const key = orderActivityKey(other);
+            return !!key && key < input.date;
+          }
+          if (clientNumber) {
+            const otherCustomer = other.customerId ? customerById.get(other.customerId) : null;
+            if (otherCustomer?.clientNumber === clientNumber) {
+              const key = orderActivityKey(other);
+              return !!key && key < input.date;
+            }
+          }
+          return false;
+        });
+
+        if (previousOrder) return true;
+
+        const previousSale = (sales as any[]).some((sale: any) => {
+          if (!sale || sale.status === "cancelled") return false;
+          if (customerId && sale.customerId === customerId) {
+            const key = getLocalDateKey(sale.createdAt);
+            return !!key && key < input.date;
+          }
+          return false;
+        });
+
+        return previousSale;
+      };
+
+      const entries = await Promise.all(dayOrders.map(async (order: any) => {
+        const items = await getOrderItems(order.id);
+        const customer = order.customerId ? customerById.get(order.customerId) : null;
+        const isNew = !hasPreviousActivity(order);
+        return {
+          order,
+          customer: customer ? { id: customer.id, name: customer.name, phone: customer.phone, whatsapp: customer.whatsapp, clientNumber: customer.clientNumber } : null,
+          items,
+          cohort: isNew ? "new" : "repeat",
+        };
+      }));
+
+      entries.sort((a: any, b: any) => {
+        const timeA = a.order.deliveryTime || "99:99";
+        const timeB = b.order.deliveryTime || "99:99";
+        return timeA.localeCompare(timeB) || String(a.order.orderNumber || "").localeCompare(String(b.order.orderNumber || ""));
+      });
+
+      const totals = {
+        totalBs: entries.reduce((sum: number, row: any) => sum + (row.order.totalPrice || 0), 0),
+        cashBs: entries.reduce((sum: number, row: any) => sum + ((row.order.paymentMethod === "cash" ? row.order.totalPrice : 0) || 0), 0),
+        qrBs: entries.reduce((sum: number, row: any) => sum + ((row.order.paymentMethod === "qr" ? row.order.totalPrice : 0) || 0), 0),
+        transferBs: entries.reduce((sum: number, row: any) => sum + ((row.order.paymentMethod === "transfer" ? row.order.totalPrice : 0) || 0), 0),
+        totalProducts: entries.reduce((sum: number, row: any) => sum + (row.items || []).reduce((acc: number, item: any) => acc + Number(item.quantity || 0), 0), 0),
+        newCustomers: entries.filter((row: any) => row.cohort === "new").length,
+        repeatCustomers: entries.filter((row: any) => row.cohort === "repeat").length,
+      };
+
+      const deliveryPersonName = (dayOrders as any[])[0]?.deliveryPersonName || null;
+
+      return {
+        date: input.date,
+        deliveryPersonId: input.deliveryPersonId,
+        deliveryPersonName,
+        entries,
+        totals,
+      };
+    }),
+
+  // Centro de Despacho y Logística Diaria: pedidos de hoy, pedidos por repartidor, total sabores
+  getDailyLogisticsSummary: protectedProcedure
+    .input(
+      z.object({
+        date: z.string().optional(),
+      }).optional()
+    )
+    .query(async ({ ctx, input }) => {
+      if (ctx.user?.role !== "admin") {
+        throw new TRPCError({ code: "FORBIDDEN" });
+      }
+
+      const todayStr = getLocalDateKey(new Date());
+      const targetDate = input?.date || todayStr;
+
+      const [allOrders, allCustomers, allUsers, allProductsWithStock, cashOpenings, cashClosures] = await Promise.all([
+        getAllOrders(ctx.branchId),
+        getAllCustomers(),
+        getAllUsers(),
+        getProductsWithStock(),
+        getAllCashOpenings(),
+        getAllCashClosures(ctx.branchId),
+      ]);
+
+      const customerMap = new Map((allCustomers as any[]).map((c: any) => [c.id, c]));
+      const productMap = new Map((allProductsWithStock as any[]).map((p: any) => [p.id, p]));
+      const activeOpenings = ((cashOpenings as any[]) || []).filter((o: any) => o.status === "open");
+
+      // Helper para extraer YYYY-MM-DD
+      const cleanDateKey = (val: any) => {
+        if (!val) return null;
+        const str = String(val).trim();
+        if (str.includes("T")) return str.split("T")[0];
+        return str.slice(0, 10);
+      };
+
+      const settledUserIds = new Set<number>();
+      for (const c of (cashClosures as any[]) || []) {
+        if (
+          cleanDateKey(c.date) === targetDate &&
+          c.status === "approved" &&
+          !activeOpenings.some((o: any) => o.responsibleUserId === c.userId)
+        ) {
+          settledUserIds.add(c.userId);
+        }
+      }
+
+      // Filtrar pedidos no cancelados del día seleccionado
+      const dayOrders = (allOrders as any[]).filter((order: any) => {
+        if (order.status === "cancelled") return false;
+        const orderDate = cleanDateKey(order.deliveryDate) || getLocalDateKey(order.createdAt);
+        return orderDate === targetDate;
+      });
+
+      // Obtener items de cada pedido
+      const ordersWithItems = await Promise.all(
+        dayOrders.map(async (order: any) => {
+          const items = await getOrderItems(order.id);
+          const customer = order.customerId ? customerMap.get(order.customerId) : null;
+          return { order, items, customer };
+        })
+      );
+
+      // 1. KPIs Globales
+      let totalUnits = 0;
+      let totalAmountCentavos = 0;
+      let cashCentavos = 0;
+      let qrCentavos = 0;
+      let transferCentavos = 0;
+      let settledTotalCentavos = 0;
+      let settledCashCentavos = 0;
+      let assignedCount = 0;
+      let unassignedCount = 0;
+      let deliveredCount = 0;
+      let inRouteCount = 0;
+
+      // 2. Consolidado de Sabores / Productos
+      const flavorMap = new Map<number, {
+        productId: number;
+        productCode: string;
+        productName: string;
+        category?: string;
+        currentStock: number;
+        totalQuantity: number;
+        byDeliveryPerson: Map<number, { deliveryPersonId: number; deliveryPersonName: string; quantity: number }>;
+      }>();
+
+      // 3. Desglose por Repartidor
+      const deliverySummaryMap = new Map<number, {
+        id: number;
+        name: string;
+        username: string;
+        role: string;
+        isAssigned: boolean;
+        ordersCount: number;
+        totalUnits: number;
+        totalAmountCentavos: number;
+        cashCentavos: number;
+        qrTransferCentavos: number;
+        settledAmountCentavos: number;
+        settledCashCentavos: number;
+        zones: Set<string>;
+        flavorsMap: Map<number, { productId: number; productName: string; productCode: string; quantity: number }>;
+        orders: any[];
+        cashBoxOpen: boolean;
+        cashSettled: boolean;
+      }>();
+
+      // Inicializar repartidores registrados
+      const deliveryUsers = (allUsers as any[]).filter((u: any) => u.username !== "admin");
+      for (const u of deliveryUsers) {
+        const hasOpenCash = activeOpenings.some((o: any) => o.responsibleUserId === u.id);
+        const isSettled = settledUserIds.has(u.id);
+        deliverySummaryMap.set(u.id, {
+          id: u.id,
+          name: u.name || u.username,
+          username: u.username,
+          role: u.role,
+          isAssigned: true,
+          ordersCount: 0,
+          totalUnits: 0,
+          totalAmountCentavos: 0,
+          cashCentavos: 0,
+          qrTransferCentavos: 0,
+          settledAmountCentavos: 0,
+          settledCashCentavos: 0,
+          zones: new Set<string>(),
+          flavorsMap: new Map(),
+          orders: [],
+          cashBoxOpen: hasOpenCash,
+          cashSettled: isSettled,
+        });
+      }
+
+      // Slot especial para "Sin Asignar" (id: 0)
+      deliverySummaryMap.set(0, {
+        id: 0,
+        name: "Sin Asignar",
+        username: "unassigned",
+        role: "none",
+        isAssigned: false,
+        ordersCount: 0,
+        totalUnits: 0,
+        totalAmountCentavos: 0,
+        cashCentavos: 0,
+        qrTransferCentavos: 0,
+        settledAmountCentavos: 0,
+        settledCashCentavos: 0,
+        zones: new Set<string>(),
+        flavorsMap: new Map(),
+        orders: [],
+        cashBoxOpen: false,
+        cashSettled: false,
+      });
+
+      // Procesar cada pedido del día
+      for (const { order, items, customer } of ordersWithItems) {
+        const orderPrice = order.totalPrice || 0;
+        const personId = order.deliveryPersonId || 0;
+        const isOrderSettled = order.status === "delivered" && settledUserIds.has(personId);
+
+        if (isOrderSettled) {
+          settledTotalCentavos += orderPrice;
+          if (order.paymentMethod === "cash") settledCashCentavos += orderPrice;
+        } else {
+          totalAmountCentavos += orderPrice;
+          if (order.paymentMethod === "cash") cashCentavos += orderPrice;
+          else if (order.paymentMethod === "qr") qrCentavos += orderPrice;
+          else if (order.paymentMethod === "transfer") transferCentavos += orderPrice;
+        }
+
+        if (order.status === "delivered") deliveredCount++;
+        else inRouteCount++;
+
+        if (personId > 0) assignedCount++;
+        else unassignedCount++;
+
+        let deliveryGroup = deliverySummaryMap.get(personId);
+        if (!deliveryGroup) {
+          const matchedUser = (allUsers as any[]).find((u: any) => u.id === personId);
+          deliveryGroup = {
+            id: personId,
+            name: matchedUser ? matchedUser.name || matchedUser.username : `Repartidor #${personId}`,
+            username: matchedUser?.username || `user_${personId}`,
+            role: matchedUser?.role || "user",
+            isAssigned: true,
+            ordersCount: 0,
+            totalUnits: 0,
+            totalAmountCentavos: 0,
+            cashCentavos: 0,
+            qrTransferCentavos: 0,
+            settledAmountCentavos: 0,
+            settledCashCentavos: 0,
+            zones: new Set<string>(),
+            flavorsMap: new Map(),
+            orders: [],
+            cashBoxOpen: activeOpenings.some((o: any) => o.responsibleUserId === personId),
+            cashSettled: settledUserIds.has(personId),
+          };
+          deliverySummaryMap.set(personId, deliveryGroup);
+        }
+
+        deliveryGroup.ordersCount++;
+        if (isOrderSettled) {
+          deliveryGroup.settledAmountCentavos += orderPrice;
+          if (order.paymentMethod === "cash") deliveryGroup.settledCashCentavos += orderPrice;
+        } else {
+          deliveryGroup.totalAmountCentavos += orderPrice;
+          if (order.paymentMethod === "cash") deliveryGroup.cashCentavos += orderPrice;
+          else deliveryGroup.qrTransferCentavos += orderPrice;
+        }
+
+        if (order.zone) deliveryGroup.zones.add(order.zone);
+
+        let orderUnits = 0;
+        const itemSummaries: string[] = [];
+
+        for (const item of items) {
+          const qty = Number(item.quantity || 0);
+          orderUnits += qty;
+          totalUnits += qty;
+          itemSummaries.push(`${qty}x ${item.productName || `Item #${item.productId}`}`);
+
+          // Consolidado de Sabores
+          let flavorEntry = flavorMap.get(item.productId);
+          if (!flavorEntry) {
+            const prod = productMap.get(item.productId);
+            flavorEntry = {
+              productId: item.productId,
+              productCode: item.productCode || prod?.code || `P-${item.productId}`,
+              productName: item.productName || prod?.name || `Producto #${item.productId}`,
+              category: prod?.category || "General",
+              currentStock: prod?.stock ?? 0,
+              totalQuantity: 0,
+              byDeliveryPerson: new Map(),
+            };
+            flavorMap.set(item.productId, flavorEntry);
+          }
+          flavorEntry.totalQuantity += qty;
+
+          const pQty = flavorEntry.byDeliveryPerson.get(personId) || {
+            deliveryPersonId: personId,
+            deliveryPersonName: deliveryGroup.name,
+            quantity: 0,
+          };
+          pQty.quantity += qty;
+          flavorEntry.byDeliveryPerson.set(personId, pQty);
+
+          // Sabores por Repartidor
+          const repFlavor = deliveryGroup.flavorsMap.get(item.productId) || {
+            productId: item.productId,
+            productName: item.productName || `Producto #${item.productId}`,
+            productCode: item.productCode || "",
+            quantity: 0,
+          };
+          repFlavor.quantity += qty;
+          deliveryGroup.flavorsMap.set(item.productId, repFlavor);
+        }
+
+        deliveryGroup.totalUnits += orderUnits;
+
+        deliveryGroup.orders.push({
+          id: order.id,
+          orderNumber: order.orderNumber,
+          customerName: customer?.name || order.customerName || "Cliente",
+          customerPhone: customer?.phone || customer?.whatsapp || order.clientNumber || "",
+          zone: order.zone || "Sin zona",
+          deliveryTime: order.deliveryTime || "—",
+          paymentMethod: order.paymentMethod || "cash",
+          totalPrice: order.totalPrice,
+          status: order.status,
+          units: orderUnits,
+          itemsSummary: itemSummaries.join(", "),
+        });
+      }
+
+      // Convertir Map de Sabores a Array con análisis de déficit
+      const flavorsList = Array.from(flavorMap.values()).map((f) => {
+        const isDeficit = f.totalQuantity > f.currentStock;
+        return {
+          productId: f.productId,
+          productCode: f.productCode,
+          productName: f.productName,
+          category: f.category,
+          totalQuantity: f.totalQuantity,
+          currentStock: f.currentStock,
+          stockStatus: isDeficit ? ("deficit" as const) : ("ok" as const),
+          deficitQuantity: isDeficit ? f.totalQuantity - f.currentStock : 0,
+          byDeliveryPerson: Array.from(f.byDeliveryPerson.values()),
+        };
+      });
+
+      // Ordenar sabores por mayor volumen
+      flavorsList.sort((a, b) => b.totalQuantity - a.totalQuantity);
+
+      // Convertir Map de Repartidores a Array
+      const deliverySummaryList = Array.from(deliverySummaryMap.values()).map((d) => ({
+        id: d.id,
+        name: d.name,
+        username: d.username,
+        role: d.role,
+        isAssigned: d.isAssigned,
+        ordersCount: d.ordersCount,
+        totalUnits: d.totalUnits,
+        totalAmount: d.totalAmountCentavos / 100,
+        cashAmount: d.cashCentavos / 100,
+        qrTransferAmount: d.qrTransferCentavos / 100,
+        settledAmount: d.settledAmountCentavos / 100,
+        settledCashAmount: d.settledCashCentavos / 100,
+        zones: Array.from(d.zones),
+        flavors: Array.from(d.flavorsMap.values()),
+        orders: d.orders,
+        cashBoxOpen: d.cashBoxOpen,
+        cashSettled: d.cashSettled,
+      }));
+
+      // Mantener repartidores asignados o con pedidos
+      const finalDeliveryList = deliverySummaryList.filter((d) => d.isAssigned || d.ordersCount > 0);
+
+      return {
+        date: targetDate,
+        kpis: {
+          totalOrders: dayOrders.length,
+          assignedOrders: assignedCount,
+          unassignedOrders: unassignedCount,
+          deliveredOrders: deliveredCount,
+          inRouteOrders: inRouteCount,
+          totalUnits,
+          totalAmount: totalAmountCentavos / 100,
+          cashExpected: cashCentavos / 100,
+          qrExpected: qrCentavos / 100,
+          transferExpected: transferCentavos / 100,
+          settledTotalAmount: settledTotalCentavos / 100,
+          settledCashAmount: settledCashCentavos / 100,
+        },
+        flavorsSummary: flavorsList,
+        deliveryPersonsSummary: finalDeliveryList,
+        alerts: {
+          unassignedOrdersCount: unassignedCount,
+          productsWithDeficit: flavorsList.filter((f) => f.stockStatus === "deficit"),
+        },
+      };
+    }),
+
+  // Obtener pedidos del repartidor
+  listForDelivery: protectedProcedure.query(async ({ ctx }) => {
+    if (ctx.user?.role !== "user") {
+      throw new TRPCError({ code: "FORBIDDEN" });
+    }
+    const allOrders = await getOrdersByDeliveryPerson(ctx.user.id);
+    return (allOrders as any[]).filter((o: any) => 
+      ["assigned", "in_transit", "rescheduled", "delivered"].includes(o.status)
+    );
+  }),
+
+  // Carga del repartidor: productos agregados por pedidos activos
+  getMyLoad: protectedProcedure
+    .input(z.object({
+      date: z.string().optional(),
+      status: z.enum(["all", "assigned", "in_transit", "rescheduled"]).optional(),
+    }).optional())
+    .query(async ({ ctx, input }) => {
+      if (ctx.user?.role !== "user") {
+        throw new TRPCError({ code: "FORBIDDEN" });
+      }
+
+      const statusFilter = input?.status && input.status !== "all" ? input.status : null;
+      const dateFilter = input?.date || null;
+      const allOrders = await getOrdersByDeliveryPerson(ctx.user.id);
+
+      const activeOrders = (allOrders as any[]).filter((o: any) => {
+        if (!["assigned", "in_transit", "rescheduled"].includes(o.status)) return false;
+        if (statusFilter && o.status !== statusFilter) return false;
+
+        if (dateFilter) {
+          if (o.deliveryDate) return o.deliveryDate === dateFilter;
+          return getLocalDateKey(o.createdAt) === dateFilter;
+        }
+
+        return true;
+      });
+
+      const results = await Promise.all(activeOrders.map(async (order: any) => {
+        const [items, customer] = await Promise.all([
+          getOrderItems(order.id),
+          order.customerId ? getCustomerById(order.customerId) : null,
+        ]);
+        return { order, items, customer };
+      }));
+
+      return results;
+    }),
+
+  // Crear un nuevo pedido
+  create: protectedProcedure
+    .input(
+      z.object({
+        orderNumber: z.string(),
+        clientNumber: z.string(),
+        clientName: z.string(),
+        zone: z.string(),
+        sourceChannel: z.enum(["facebook", "tiktok", "marketplace", "referral", "other"]).default("other"),
+        deliveryDate: z.string().optional(),
+        deliveryTime: z.string().optional(),
+        items: z.array(
+          z.object({
+            productId: z.number(),
+            quantity: z.number(),
+            price: z.number(),
+            pricingType: z.enum(["unit", "wholesale", "discount"]).default("unit"),
+          })
+        ),
+        totalPrice: z.number(),
+        paymentMethod: z.enum(["qr", "cash", "transfer"]).optional(),
+        deliveryPersonId: z.number().optional(),
+        notes: z.string().optional(),
+        customerType: z.enum(["retail", "wholesale"]).optional(),
+      })
+    )
+    .mutation(async ({ ctx, input }) => {
+      if (ctx.user?.role !== "admin") {
+        throw new TRPCError({ code: "FORBIDDEN" });
+      }
+
+      const customer = await ensureCustomerRecord({
+        clientNumber: input.clientNumber,
+        clientName: input.clientName,
+        zone: input.zone,
+        sourceChannel: input.sourceChannel,
+        customerType: input.customerType,
+      });
+
+      if (!customer) {
+        throw new TRPCError({
+          code: "INTERNAL_SERVER_ERROR",
+          message: "Failed to create customer",
+        });
+      }
+
+      // Verificar si el numero de pedido ya existe para evitar errores de concurrencia
+      let finalOrderNumber = input.orderNumber;
+      let existingOrder = await getOrderByNumber(finalOrderNumber);
+      
+      if (existingOrder) {
+        // Generar un nuevo número de forma automática si ya existe
+        const allOrders = await getAllOrders(ctx.branchId);
+        const orderNumbers = allOrders
+          .map((o: any) => {
+            const match = o.orderNumber?.match(/\d+/);
+            return match ? parseInt(match[0]) : 0;
+          })
+          .filter((n: number) => !isNaN(n) && n > 0);
+          
+        const maxExisting = orderNumbers.length > 0 ? Math.max(...orderNumbers) : 0;
+        const nextNumber = maxExisting + 1;
+        finalOrderNumber = `ORD-${String(nextNumber).padStart(3, "0")}`;
+      }
+
+      // Crear pedido
+      const orderResult = await createOrder({
+        orderNumber: finalOrderNumber,
+        branchId: ctx.branchId,
+        customerId: customer.id,
+        zone: input.zone,
+        deliveryDate: input.deliveryDate,
+        deliveryTime: input.deliveryTime,
+        totalPrice: input.totalPrice,
+        paymentMethod: input.paymentMethod,
+        deliveryPersonId: input.deliveryPersonId,
+        status: input.deliveryPersonId ? "assigned" : "pending",
+        paymentStatus: "pending",
+        notes: input.notes,
+        sourceChannel: input.sourceChannel,
+      });
+
+      // Obtener el ID del pedido creado
+      const newOrder = await getOrderByNumber(finalOrderNumber);
+      if (!newOrder) {
+        throw new TRPCError({
+          code: "INTERNAL_SERVER_ERROR",
+          message: "Failed to retrieve created order",
+        });
+      }
+
+      // Verificar que todos los productos existen en la BD real
+      const db = await import("../db").then(m => m.getDb());
+      if (db) {
+        const { products } = await import("../../drizzle/schema");
+        const { inArray } = await import("drizzle-orm");
+        const productIds = input.items.map(item => item.productId);
+        const existingProducts = await db.select({ id: products.id }).from(products).where(inArray(products.id, productIds));
+        const existingIds = existingProducts.map((p: any) => p.id);
+        
+        for (const id of productIds) {
+          if (!existingIds.includes(id)) {
+            // Log for debugging
+            const allDbProducts = await db.select({ id: products.id, name: products.name }).from(products);
+            console.error(`Product ID ${id} not found in DB! Available products:`, allDbProducts);
+            throw new TRPCError({
+              code: "BAD_REQUEST",
+              message: `El producto con ID ${id} no existe en la base de datos. Por favor, recarga la página.`,
+            });
+          }
+        }
+      }
+
+      // Crear items del pedido
+      for (const item of input.items) {
+        try {
+          await createOrderItem({
+            orderId: newOrder.id,
+            productId: item.productId,
+            pricingType: item.pricingType,
+            quantity: item.quantity,
+            price: item.price,
+          });
+        } catch (error: any) {
+          console.error("Error inserting order item:", error);
+          throw new TRPCError({
+            code: "INTERNAL_SERVER_ERROR",
+            message: `Error MySQL al insertar item (Order: ${newOrder.id}, Product: ${item.productId}): ${error.sqlMessage || error.message || String(error)}`,
+          });
+        }
+      }
+
+      // Descontar stock del inventario y registrar en historial
+      await deductInventoryForOrder(newOrder.id, finalOrderNumber, input.items.map(i => ({ ...i, orderId: newOrder.id })));
+
+      return newOrder;
+    }),
+
+  // Actualizar pedido
+  update: protectedProcedure
+    .input(
+      z.object({
+        id: z.number(),
+        orderNumber: z.string(),
+        clientNumber: z.string(),
+        clientName: z.string(),
+        zone: z.string(),
+        sourceChannel: z.enum(["facebook", "tiktok", "marketplace", "referral", "other"]),
+        deliveryDate: z.string(),
+        deliveryTime: z.string().optional(),
+        items: z.array(
+          z.object({
+            productId: z.number(),
+            quantity: z.number(),
+            price: z.number(),
+            pricingType: z.enum(["unit", "wholesale", "discount"]).default("unit"),
+          })
+        ),
+        totalPrice: z.number(),
+        paymentMethod: z.enum(["qr", "cash", "transfer"]).optional(),
+        deliveryPersonId: z.number().optional(),
+        notes: z.string().optional(),
+        status: z.string().optional(),
+        customerType: z.enum(["retail", "wholesale"]).optional(),
+      })
+    )
+    .mutation(async ({ ctx, input }) => {
+      if (ctx.user?.role !== "admin") {
+        throw new TRPCError({ code: "FORBIDDEN" });
+      }
+
+      // Obtener el pedido actual para revertir inventario
+      const currentOrder = await getOrderById(input.id);
+      if (!currentOrder) {
+        throw new TRPCError({ code: "NOT_FOUND", message: "Order not found" });
+      }
+
+      // 1. Revertir inventario de los items actuales antes de borrarlos
+      const currentItems = await getOrderItems(input.id);
+      await restoreInventoryForOrder(input.id, currentOrder.orderNumber || "", currentItems as any);
+
+      // 2. Asegurar registro del cliente
+      const customer = await ensureCustomerRecord({
+        clientNumber: input.clientNumber,
+        clientName: input.clientName,
+        zone: input.zone,
+        sourceChannel: input.sourceChannel,
+        customerType: input.customerType,
+      });
+
+      if (!customer) {
+        throw new TRPCError({
+          code: "INTERNAL_SERVER_ERROR",
+          message: "Failed to update customer",
+        });
+      }
+
+      // 3. Actualizar el pedido
+      await updateOrder(input.id, {
+        orderNumber: input.orderNumber,
+        customerId: customer.id,
+        zone: input.zone,
+        deliveryDate: input.deliveryDate,
+        deliveryTime: input.deliveryTime,
+        totalPrice: input.totalPrice,
+        paymentMethod: input.paymentMethod,
+        deliveryPersonId: input.deliveryPersonId,
+        status: (input.status as any) || (input.deliveryPersonId ? "assigned" : "pending"),
+        notes: input.notes,
+        sourceChannel: input.sourceChannel,
+        updatedAt: new Date(),
+      });
+
+      // 4. Actualizar items (borrar y crear de nuevo)
+      await deleteOrderItems(input.id);
+      for (const item of input.items) {
+        await createOrderItem({
+          orderId: input.id,
+          productId: item.productId,
+          pricingType: item.pricingType,
+          quantity: item.quantity,
+          price: item.price,
+        });
+      }
+
+      // 5. Descontar stock del nuevo inventario
+      await deductInventoryForOrder(input.id, input.orderNumber, input.items.map(i => ({ ...i, orderId: input.id })));
+
+      return { success: true };
+    }),
+
+  // Obtener detalles del pedido
+  getDetails: protectedProcedure
+    .input(z.object({ orderId: z.number() }))
+    .query(async ({ ctx, input }) => {
+      const order = await getOrderById(input.orderId);
+
+      if (!order) {
+        throw new TRPCError({ code: "NOT_FOUND" });
+      }
+
+      // Verificar permisos
+      if (ctx.user?.role === "user" && order.deliveryPersonId !== ctx.user?.id) {
+        throw new TRPCError({ code: "FORBIDDEN" });
+      }
+
+      const [items, customer] = await Promise.all([
+        getOrderItems(input.orderId),
+        order.customerId ? getCustomerById(order.customerId) : null,
+      ]);
+      return { order, items, customer };
+    }),
+
+  // Registrar pago (Entrega Automática)
+  recordPayment: protectedProcedure
+    .input(
+      z.object({
+        orderId: z.number(),
+        amount: z.number(),
+        method: z.enum(["qr", "cash", "transfer"]),
+        reference: z.string().optional(),
+        notes: z.string().optional(),
+      })
+    )
+    .mutation(async ({ ctx, input }) => {
+      const order = await getOrderById(input.orderId);
+      if (!order) throw new TRPCError({ code: "NOT_FOUND" });
+      
+      // Permisos: Admin o el repartidor asignado
+      if (ctx.user?.role !== "admin" && order.deliveryPersonId !== ctx.user?.id) {
+        throw new TRPCError({ code: "FORBIDDEN" });
+      }
+
+      // Registrar pago
+      const existingPayment = await getPaymentByOrderId(input.orderId);
+      if (existingPayment) {
+        await updatePayment(existingPayment.id, {
+          amount: input.amount,
+          method: input.method,
+          status: "completed",
+          reference: input.reference,
+          notes: input.notes,
+        });
+      } else {
+        await createPayment({
+          orderId: input.orderId,
+          amount: input.amount,
+          method: input.method,
+          status: "completed",
+          reference: input.reference,
+          notes: input.notes,
+        });
+      }
+
+      // Marcar entrega automática y procesar impacto (Stock + Finanzas)
+      await completeOrderDelivery(input.orderId, input.method);
+
+      return { success: true };
+    }),
+
+  // Solicitar reprogramación (Repartidor)
+  requestReschedule: protectedProcedure
+    .input(z.object({
+      orderId: z.number(),
+      newDate: z.string(),
+      newTime: z.string().optional(),
+      reason: z.string(),
+    }))
+    .mutation(async ({ ctx, input }) => {
+      const order = await getOrderById(input.orderId);
+      
+      if (!order || (ctx.user?.role !== "admin" && order.deliveryPersonId !== ctx.user?.id)) {
+        throw new TRPCError({ code: "FORBIDDEN" });
+      }
+
+      await updateOrder(input.orderId, {
+        rescheduleRequested: 1,
+        requestedDate: input.newDate,
+        requestedTime: input.newTime,
+        rescheduleReason: input.reason
+      });
+
+      return { success: true };
+    }),
+
+  // Reprogramar / Aprobar (Admin)
+  rescheduleOrder: protectedProcedure
+    .input(z.object({
+      orderId: z.number(),
+      newDate: z.string(),
+      newTime: z.string().optional(),
+      reason: z.string(),
+    }))
+    .mutation(async ({ ctx, input }) => {
+      if (ctx.user?.role !== "admin") {
+        throw new TRPCError({ code: "FORBIDDEN" });
+      }
+
+      await updateOrder(input.orderId, {
+        deliveryDate: input.newDate,
+        deliveryTime: input.newTime,
+        rescheduleReason: input.reason,
+        status: 'rescheduled', 
+        rescheduleRequested: 0,
+      });
+
+      return { success: true };
+    }),
+
+  // Solicitar baja (Repartidor)
+  requestCancellation: protectedProcedure
+    .input(z.object({
+      orderId: z.number(),
+      reason: z.string(),
+    }))
+    .mutation(async ({ ctx, input }) => {
+      const order = await getOrderById(input.orderId);
+      
+      if (!order || (ctx.user?.role !== "admin" && order.deliveryPersonId !== ctx.user?.id)) {
+        throw new TRPCError({ code: "FORBIDDEN" });
+      }
+
+      if (order.status === "delivered" || order.status === "cancelled") {
+        throw new TRPCError({ code: "BAD_REQUEST", message: "No se puede solicitar baja para un pedido ya entregado/cancelado." });
+      }
+
+      await updateOrder(input.orderId, {
+        cancellationRequested: 1,
+        cancellationReason: input.reason
+      });
+
+      return { success: true };
+    }),
+
+  // Rechazar reprogramación (Admin)
+  rejectRescheduleRequest: protectedProcedure
+    .input(z.object({
+      orderId: z.number(),
+    }))
+    .mutation(async ({ ctx, input }) => {
+      if (ctx.user?.role !== "admin") {
+        throw new TRPCError({ code: "FORBIDDEN" });
+      }
+
+      await updateOrder(input.orderId, {
+        rescheduleRequested: 0,
+      });
+
+      return { success: true };
+    }),
+
+  // Dar de baja definitiva (Admin)
+  dismissOrder: protectedProcedure
+    .input(z.object({
+      orderId: z.number(),
+      cancelledBy: z.enum(["client", "company", "system"]),
+      reason: z.string(),
+    }))
+    .mutation(async ({ ctx, input }) => {
+      if (ctx.user?.role !== "admin") {
+        throw new TRPCError({ code: "FORBIDDEN" });
+      }
+
+      const order = await getOrderById(input.orderId);
+      if (!order) throw new TRPCError({ code: "NOT_FOUND" });
+
+      // Restaurar stock del pedido cancelado
+      if (!["delivered"].includes(order.status)) {
+        const items = await getOrderItems(input.orderId);
+        await restoreInventoryForOrder(input.orderId, order.orderNumber, items);
+      }
+
+      await updateOrder(input.orderId, {
+        status: "cancelled",
+        cancelledBy: input.cancelledBy,
+        cancelReason: input.reason,
+        cancellationRequested: 0,
+      });
+
+      return { success: true };
+    }),
+
+  // Otros métodos originales simplificados o corregidos si es necesario...
+  updateStatus: protectedProcedure
+    .input(z.object({
+      orderId: z.number(),
+      status: z.enum(["pending", "assigned", "in_transit", "delivered", "cancelled"]),
+    }))
+    .mutation(async ({ ctx, input }) => {
+      const order = await getOrderById(input.orderId);
+      if (!order) throw new TRPCError({ code: "NOT_FOUND" });
+
+      if (ctx.user?.role !== "admin" && order.deliveryPersonId !== ctx.user?.id) {
+        throw new TRPCError({ code: "FORBIDDEN" });
+      }
+
+      if (input.status === "delivered") {
+        // Usar la lógica de entrega completa que incluye stock y finanzas
+        const currentMethod = order.paymentMethod || "cash";
+        await completeOrderDelivery(input.orderId, currentMethod);
+      } else {
+        await updateOrder(input.orderId, { status: input.status });
+      }
+      return { success: true };
+  }),
+
+  // Actualización masiva de estados
+  bulkUpdateStatus: protectedProcedure
+    .input(z.object({
+      orderIds: z.array(z.number()),
+      status: z.enum(["pending", "assigned", "in_transit", "delivered", "cancelled"]),
+    }))
+    .mutation(async ({ ctx, input }) => {
+      if (ctx.user?.role !== "admin") {
+        throw new TRPCError({ code: "FORBIDDEN" });
+      }
+
+      let updatedCount = 0;
+      for (const orderId of input.orderIds) {
+        const order = await getOrderById(orderId);
+        if (!order) continue;
+
+        // Skip if already in the target status
+        if (order.status === input.status) continue;
+
+        if (input.status === "delivered") {
+          const currentMethod = order.paymentMethod || "cash";
+          await completeOrderDelivery(orderId, currentMethod);
+        } else {
+          await updateOrder(orderId, { status: input.status });
+        }
+        updatedCount++;
+      }
+      
+      return { success: true, updatedCount };
+    }),
+
+  // Carga Extra
+  assignExtraLoad: protectedProcedure
+    .input(z.object({
+      deliveryPersonId: z.number(),
+      productId: z.number(),
+      quantity: z.number(),
+      type: z.enum(["sale", "sample"]),
+      date: z.string(),
+      notes: z.string().optional(),
+    }))
+    .mutation(async ({ input, ctx }) => {
+      if (ctx.user?.role !== "admin") throw new TRPCError({ code: "FORBIDDEN" });
+      return await assignDeliveryExtraLoad(input);
+    }),
+
+  getExtraLoad: protectedProcedure
+    .input(z.object({
+      deliveryPersonId: z.number(),
+      date: z.string(),
+    }))
+    .query(async ({ input }) => {
+      return await getDeliveryExtraLoad(input.deliveryPersonId, input.date);
+    }),
+
+  getMyExtraLoad: protectedProcedure
+    .input(z.object({
+      date: z.string(),
+    }))
+    .query(async ({ input, ctx }) => {
+      return await getDeliveryExtraLoad(ctx.user.id, input.date);
+    }),
+
+  updateExtraLoadStatus: protectedProcedure
+    .input(z.object({
+      id: z.number(),
+      status: z.enum(["loaded", "sold", "used", "returned"]),
+    }))
+    .mutation(async ({ input, ctx }) => {
+      return await updateDeliveryExtraLoadStatus(input.id, input.status, ctx.user.id);
+    }),
+});
