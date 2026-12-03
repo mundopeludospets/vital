@@ -1,4 +1,5 @@
 import { z } from "zod";
+import mysql from "mysql2/promise";
 import { router, protectedProcedure } from "../_core/trpc.js";
 import { TRPCError } from "@trpc/server";
 import {
@@ -101,6 +102,58 @@ function isDateInRange(val: any, startDate?: string, endDate?: string): boolean 
   return true;
 }
 
+const MYSQL_BACKUP_TABLES: { key: string; table: string }[] = [
+  { key: "branches", table: "branches" },
+  { key: "users", table: "users" },
+  { key: "customers", table: "customers" },
+  { key: "suppliers", table: "suppliers" },
+  { key: "products", table: "products" },
+  { key: "productRecipes", table: "product_recipes" },
+  { key: "inventory", table: "inventory" },
+  { key: "storeSettings", table: "store_settings" },
+  { key: "orders", table: "orders" },
+  { key: "orderItems", table: "orderItems" },
+  { key: "sales", table: "sales" },
+  { key: "saleItems", table: "saleItems" },
+  { key: "purchases", table: "purchases" },
+  { key: "purchaseItems", table: "purchaseItems" },
+  { key: "inventoryMovements", table: "inventoryMovements" },
+  { key: "financialTransactions", table: "financialTransactions" },
+  { key: "cashClosures", table: "cash_closures" },
+  { key: "cashOpenings", table: "cash_openings" },
+  { key: "accountsReceivable", table: "accountsReceivable" },
+  { key: "accountsPayable", table: "accountsPayable" },
+  { key: "creditPayments", table: "creditPayments" },
+  { key: "deliveryExpenses", table: "deliveryExpenses" },
+  { key: "operationalExpenses", table: "operationalExpenses" },
+  { key: "quotations", table: "quotations" },
+  { key: "quotationItems", table: "quotationItems" },
+  { key: "productionBatches", table: "production_batches" },
+  { key: "productionOutputs", table: "production_outputs" },
+  { key: "productionInputs", table: "production_inputs" },
+  { key: "productionInventory", table: "production_inventory" },
+  { key: "inventoryTransfers", table: "inventory_transfers" },
+  { key: "inventoryTransferItems", table: "inventory_transfer_items" },
+  { key: "deliveryExtraLoad", table: "delivery_extra_load" },
+];
+
+function formatMysqlColumnValue(val: any, colType: string): any {
+  if (val === undefined) return null;
+  if (val === null) return null;
+  const t = colType.toLowerCase();
+  if (t.includes("timestamp") || t.includes("datetime")) {
+    const d = new Date(val);
+    if (!Number.isNaN(d.getTime())) {
+      return d.toISOString().slice(0, 19).replace("T", " ");
+    }
+    return null;
+  }
+  if (typeof val === "object" && !(val instanceof Date)) {
+    return JSON.stringify(val);
+  }
+  return val;
+}
+
 export const backupRouter = router({
   // 1. Exportar datos (Completo o por Rango de Fechas)
   exportData: protectedProcedure
@@ -194,8 +247,11 @@ export const backupRouter = router({
 
         // Filtrar transacciones si es por rango de fechas
         let filteredOrders = allOrders;
+        let filteredOrderItems = allOrderItems;
         let filteredSales = allSales;
+        let filteredSaleItems = allSaleItems;
         let filteredPurchases = allPurchases;
+        let filteredPurchaseItems = allPurchaseItems;
         let filteredMovements = allMovements;
         let filteredFinances = allFinances;
         let filteredClosures = allClosures;
@@ -209,19 +265,19 @@ export const backupRouter = router({
             isDateInRange(o.deliveryDate || o.createdAt, input.startDate, input.endDate)
           );
           const orderIds = new Set(filteredOrders.map((o: any) => o.id));
-          var filteredOrderItems = allOrderItems.filter((i: any) => orderIds.has(i.orderId));
+          filteredOrderItems = allOrderItems.filter((i: any) => orderIds.has(i.orderId));
 
           filteredSales = allSales.filter((s: any) =>
             isDateInRange(s.createdAt, input.startDate, input.endDate)
           );
           const saleIds = new Set(filteredSales.map((s: any) => s.id));
-          var filteredSaleItems = allSaleItems.filter((i: any) => saleIds.has(i.saleId));
+          filteredSaleItems = allSaleItems.filter((i: any) => saleIds.has(i.saleId));
 
           filteredPurchases = allPurchases.filter((p: any) =>
             isDateInRange(p.createdAt, input.startDate, input.endDate)
           );
           const purchaseIds = new Set(filteredPurchases.map((p: any) => p.id));
-          var filteredPurchaseItems = allPurchaseItems.filter((i: any) => purchaseIds.has(i.purchaseId));
+          filteredPurchaseItems = allPurchaseItems.filter((i: any) => purchaseIds.has(i.purchaseId));
 
           filteredMovements = allMovements.filter((m: any) =>
             isDateInRange(m.createdAt, input.startDate, input.endDate)
@@ -244,10 +300,25 @@ export const backupRouter = router({
           filteredCredits = allCredits.filter((c: any) =>
             isDateInRange(c.createdAt, input.startDate, input.endDate)
           );
-        } else {
-          var filteredOrderItems = allOrderItems;
-          var filteredSaleItems = allSaleItems;
-          var filteredPurchaseItems = allPurchaseItems;
+        }
+
+        let allKefirStorage: any[] = [];
+        let allProductRecipes: any[] = [];
+        if (process.env.DATABASE_URL) {
+          const conn = await mysql.createConnection(process.env.DATABASE_URL);
+          try {
+            const [kRows] = await conn.query(
+              "SELECT storage_key AS `key`, storage_value AS value, updated_at AS updatedAt FROM kefir_storage"
+            );
+            if (Array.isArray(kRows)) allKefirStorage = kRows;
+          } catch {}
+          try {
+            const [rRows] = await conn.query(
+              "SELECT id, finishedProductId, yieldUnits, indirectCostCents, itemsJson, updatedAt FROM product_recipes"
+            );
+            if (Array.isArray(rRows)) allProductRecipes = rRows;
+          } catch {}
+          await conn.end();
         }
 
         data = {
@@ -282,12 +353,17 @@ export const backupRouter = router({
           inventoryTransfers: allInventoryTransfers,
           inventoryTransferItems: allInventoryTransferItems,
           deliveryExtraLoad: allDeliveryExtraLoad,
+          kefirStorage: allKefirStorage,
+          productRecipes: allProductRecipes,
         };
       } else {
         // Modo Demo / Local File (MOCK arrays)
         let filteredOrders = MOCK_ORDERS;
+        let filteredOrderItems = MOCK_ORDER_ITEMS;
         let filteredSales = MOCK_SALES;
+        let filteredSaleItems = MOCK_SALE_ITEMS;
         let filteredPurchases = MOCK_PURCHASES;
+        let filteredPurchaseItems = MOCK_PURCHASE_ITEMS;
         let filteredMovements = MOCK_MOVEMENTS;
         let filteredFinances = MOCK_FINANCIAL_TRANSACTIONS;
         let filteredClosures = MOCK_CASH_CLOSURES;
@@ -301,19 +377,19 @@ export const backupRouter = router({
             isDateInRange(o.deliveryDate || o.createdAt, input.startDate, input.endDate)
           );
           const orderIds = new Set(filteredOrders.map((o: any) => o.id));
-          var filteredOrderItems = MOCK_ORDER_ITEMS.filter((i: any) => orderIds.has(i.orderId));
+          filteredOrderItems = MOCK_ORDER_ITEMS.filter((i: any) => orderIds.has(i.orderId));
 
           filteredSales = MOCK_SALES.filter((s: any) =>
             isDateInRange(s.createdAt, input.startDate, input.endDate)
           );
           const saleIds = new Set(filteredSales.map((s: any) => s.id));
-          var filteredSaleItems = MOCK_SALE_ITEMS.filter((i: any) => saleIds.has(i.saleId));
+          filteredSaleItems = MOCK_SALE_ITEMS.filter((i: any) => saleIds.has(i.saleId));
 
           filteredPurchases = MOCK_PURCHASES.filter((p: any) =>
             isDateInRange(p.createdAt, input.startDate, input.endDate)
           );
           const purchaseIds = new Set(filteredPurchases.map((p: any) => p.id));
-          var filteredPurchaseItems = MOCK_PURCHASE_ITEMS.filter((i: any) => purchaseIds.has(i.purchaseId));
+          filteredPurchaseItems = MOCK_PURCHASE_ITEMS.filter((i: any) => purchaseIds.has(i.purchaseId));
 
           filteredMovements = MOCK_MOVEMENTS.filter((m: any) =>
             isDateInRange(m.createdAt, input.startDate, input.endDate)
@@ -336,10 +412,6 @@ export const backupRouter = router({
           filteredCredits = MOCK_CREDIT_PAYMENTS.filter((c: any) =>
             isDateInRange(c.createdAt, input.startDate, input.endDate)
           );
-        } else {
-          var filteredOrderItems = MOCK_ORDER_ITEMS;
-          var filteredSaleItems = MOCK_SALE_ITEMS;
-          var filteredPurchaseItems = MOCK_PURCHASE_ITEMS;
         }
 
         data = {
@@ -594,10 +666,97 @@ export const backupRouter = router({
         // Sincronizar inmediatamente a disco
         syncMocksToDisk();
       } else {
-        // Modo MySQL: Inserción por lotes en orden de dependencias
-        // Nota: en producción con MySQL se aplican upserts sobre las tablas maestras
-        // y transaccionales correspondientes
-        stats["mysql"] = { inserted: 1, updated: 0 };
+        // Modo MySQL: Restauración real por lotes en transacción
+        if (!process.env.DATABASE_URL) {
+          throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "DATABASE_URL no configurada" });
+        }
+        const conn = await mysql.createConnection(process.env.DATABASE_URL);
+        try {
+          await conn.query("SET FOREIGN_KEY_CHECKS = 0");
+          await conn.beginTransaction();
+
+          if (input.mode === "clean") {
+            for (const { key, table } of [...MYSQL_BACKUP_TABLES].reverse()) {
+              if (!Array.isArray(backupData[key])) continue;
+              if (table === "users") {
+                await conn.query("DELETE FROM users WHERE id <> ?", [ctx.user.id]);
+              } else {
+                await conn.query(`DELETE FROM \`${table}\``).catch(() => {});
+              }
+            }
+            if (Array.isArray(backupData.kefirStorage)) {
+              await conn.query("DELETE FROM kefir_storage").catch(() => {});
+            }
+          }
+
+          for (const { key, table } of MYSQL_BACKUP_TABLES) {
+            const rows = backupData[key];
+            if (!Array.isArray(rows) || rows.length === 0) continue;
+
+            const [colRows]: any = await conn.query(`SHOW COLUMNS FROM \`${table}\``).catch(() => [[]]);
+            if (!Array.isArray(colRows) || colRows.length === 0) continue;
+            const colTypes = new Map<string, string>(
+              colRows.map((c: any) => [String(c.Field), String(c.Type || "")])
+            );
+
+            let inserted = 0;
+            let updated = 0;
+
+            for (const rawRow of rows) {
+              const row =
+                key === "productRecipes" && !rawRow.itemsJson && Array.isArray(rawRow.items)
+                  ? { ...rawRow, itemsJson: JSON.stringify(rawRow.items) }
+                  : rawRow;
+
+              const validCols = Object.keys(row).filter((col) => colTypes.has(col) && row[col] !== undefined);
+              if (validCols.length === 0) continue;
+
+              const colList = validCols.map((c) => `\`${c}\``).join(", ");
+              const placeholders = validCols.map(() => "?").join(", ");
+              const updateCols = validCols.filter((c) => c !== "id");
+              const updateClause =
+                updateCols.length > 0
+                  ? updateCols.map((c) => `\`${c}\` = VALUES(\`${c}\`)`).join(", ")
+                  : "`id` = `id`";
+              const values = validCols.map((c) => formatMysqlColumnValue(row[c], colTypes.get(c) || ""));
+
+              const [res]: any = await conn.query(
+                `INSERT INTO \`${table}\` (${colList}) VALUES (${placeholders}) ON DUPLICATE KEY UPDATE ${updateClause}`,
+                values
+              );
+              if (res?.affectedRows === 1) inserted++;
+              else if (res?.affectedRows >= 2) updated++;
+            }
+
+            stats[key] = { inserted, updated };
+          }
+
+          if (Array.isArray(backupData.kefirStorage) && backupData.kefirStorage.length > 0) {
+            let inserted = 0;
+            for (const entry of backupData.kefirStorage) {
+              const sKey = entry.key || entry.storage_key;
+              const sVal = typeof entry.value === "string" ? entry.value : JSON.stringify(entry.value ?? entry.storage_value ?? "");
+              if (!sKey) continue;
+              await conn.query(
+                "INSERT INTO kefir_storage (storage_key, storage_value) VALUES (?, ?) ON DUPLICATE KEY UPDATE storage_value = VALUES(storage_value)",
+                [String(sKey), sVal]
+              );
+              inserted++;
+            }
+            stats["kefirStorage"] = { inserted, updated: 0 };
+          }
+
+          await conn.commit();
+        } catch (err: any) {
+          await conn.rollback().catch(() => {});
+          throw new TRPCError({
+            code: "INTERNAL_SERVER_ERROR",
+            message: `Error al restaurar en MySQL: ${err?.message || err}`,
+          });
+        } finally {
+          await conn.query("SET FOREIGN_KEY_CHECKS = 1").catch(() => {});
+          await conn.end();
+        }
       }
 
       return {
@@ -634,6 +793,56 @@ export const backupRouter = router({
       }
 
       clearAllData({ keepProducts: input.keepProducts });
+
+      const db = await getDb();
+      if (db && process.env.DATABASE_URL) {
+        const conn = await mysql.createConnection(process.env.DATABASE_URL);
+        try {
+          await conn.query("SET FOREIGN_KEY_CHECKS = 0");
+          const operationalTables = [
+            "delivery_extra_load",
+            "inventory_transfer_items",
+            "inventory_transfers",
+            "production_inputs",
+            "production_outputs",
+            "production_batches",
+            "production_inventory",
+            "quotationItems",
+            "quotations",
+            "deliveryExpenses",
+            "operationalExpenses",
+            "creditPayments",
+            "accountsReceivable",
+            "accountsPayable",
+            "cash_openings",
+            "cash_closures",
+            "financialTransactions",
+            "inventoryMovements",
+            "purchaseItems",
+            "purchases",
+            "saleItems",
+            "sales",
+            "orderItems",
+            "orders",
+            "payments",
+            "auditLog",
+            "kefir_storage",
+          ];
+          for (const tbl of operationalTables) {
+            await conn.query(`DELETE FROM \`${tbl}\``).catch(() => {});
+          }
+          if (input.keepProducts) {
+            await conn.query("UPDATE inventory SET quantity = 0").catch(() => {});
+          } else {
+            for (const tbl of ["inventory", "product_recipes", "products", "customers", "suppliers"]) {
+              await conn.query(`DELETE FROM \`${tbl}\``).catch(() => {});
+            }
+          }
+        } finally {
+          await conn.query("SET FOREIGN_KEY_CHECKS = 1").catch(() => {});
+          await conn.end();
+        }
+      }
 
       return {
         success: true,
