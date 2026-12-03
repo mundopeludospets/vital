@@ -116,8 +116,17 @@ export async function ensureTables() {
         storageLocation varchar(100),
         supplierName varchar(255),
         productionNotes text,
-        status enum('active','inactive') NOT NULL DEFAULT 'active',
+        status enum('active','production','inactive') NOT NULL DEFAULT 'active',
         imageUrl varchar(500),
+        storefrontCategory varchar(100),
+        storefrontSubcategory varchar(100),
+        description text,
+        nutritionalInfo text,
+        benefits text,
+        isFeatured int DEFAULT 0,
+        tags varchar(255),
+        inCatalog int DEFAULT 1,
+        isVisibleInInventory int DEFAULT 1,
         createdAt timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP,
         updatedAt timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
         CONSTRAINT products_id PRIMARY KEY(id),
@@ -716,9 +725,154 @@ export async function ensureTables() {
     await runSQL("products.storageLocation", `ALTER TABLE products ADD COLUMN storageLocation VARCHAR(100) AFTER productionRole`);
     await runSQL("products.supplierName", `ALTER TABLE products ADD COLUMN supplierName VARCHAR(255) AFTER storageLocation`);
     await runSQL("products.productionNotes", `ALTER TABLE products ADD COLUMN productionNotes TEXT AFTER supplierName`);
+    await runSQL("products.status enum upgrade", `ALTER TABLE products MODIFY COLUMN status enum('active','production','inactive') NOT NULL DEFAULT 'active'`);
     await runSQL("products.imageUrl", `ALTER TABLE products ADD COLUMN imageUrl VARCHAR(500) AFTER status`);
+    await runSQL("products.storefrontCategory", `ALTER TABLE products ADD COLUMN storefrontCategory VARCHAR(100) AFTER imageUrl`);
+    await runSQL("products.storefrontSubcategory", `ALTER TABLE products ADD COLUMN storefrontSubcategory VARCHAR(100) AFTER storefrontCategory`);
+    await runSQL("products.description", `ALTER TABLE products ADD COLUMN description TEXT AFTER storefrontSubcategory`);
+    await runSQL("products.nutritionalInfo", `ALTER TABLE products ADD COLUMN nutritionalInfo TEXT AFTER description`);
+    await runSQL("products.benefits", `ALTER TABLE products ADD COLUMN benefits TEXT AFTER nutritionalInfo`);
+    await runSQL("products.isFeatured", `ALTER TABLE products ADD COLUMN isFeatured INT DEFAULT 0 AFTER benefits`);
+    await runSQL("products.tags", `ALTER TABLE products ADD COLUMN tags VARCHAR(255) AFTER isFeatured`);
+    await runSQL("products.inCatalog", `ALTER TABLE products ADD COLUMN inCatalog INT DEFAULT 1 AFTER tags`);
+    await runSQL("products.isVisibleInInventory", `ALTER TABLE products ADD COLUMN isVisibleInInventory INT DEFAULT 1 AFTER inCatalog`);
 
-    console.log("\n[EnsureTables] ✅ All 27 tables verified and all columns ensured!");
+    // branches & multi-branch tables
+    await runSQL("branches table", `
+      CREATE TABLE IF NOT EXISTS branches (
+        id int AUTO_INCREMENT NOT NULL,
+        name varchar(255) NOT NULL,
+        address text,
+        phone varchar(50),
+        isMainWarehouse int NOT NULL DEFAULT 0,
+        status enum('active','inactive') NOT NULL DEFAULT 'active',
+        createdAt timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        updatedAt timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+        CONSTRAINT branches_id PRIMARY KEY(id)
+      )
+    `);
+    await runSQL("seed default branch", `
+      INSERT INTO branches (id, name, isMainWarehouse, status)
+      SELECT 1, 'Sucursal Central', 1, 'active'
+      FROM DUAL
+      WHERE NOT EXISTS (SELECT 1 FROM branches LIMIT 1)
+    `);
+    await runSQL("userBranches table", `
+      CREATE TABLE IF NOT EXISTS userBranches (
+        id int AUTO_INCREMENT NOT NULL,
+        userId int NOT NULL,
+        branchId int NOT NULL,
+        isDefault int NOT NULL DEFAULT 0,
+        CONSTRAINT userBranches_id PRIMARY KEY(id)
+      )
+    `);
+
+    // credit tables (CXC & payments)
+    await runSQL("accountsReceivable table", `
+      CREATE TABLE IF NOT EXISTS accountsReceivable (
+        id int AUTO_INCREMENT NOT NULL,
+        saleId int NOT NULL,
+        customerId int NOT NULL,
+        totalAmount int NOT NULL,
+        paidAmount int NOT NULL DEFAULT 0,
+        balance int NOT NULL,
+        dueDate varchar(10),
+        status enum('unpaid','partially_paid','paid','overdue') NOT NULL DEFAULT 'unpaid',
+        adminOverrideUserId int,
+        adminOverrideReason text,
+        createdAt timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        updatedAt timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+        CONSTRAINT accountsReceivable_id PRIMARY KEY(id)
+      )
+    `);
+    await runSQL("creditPayments table", `
+      CREATE TABLE IF NOT EXISTS creditPayments (
+        id int AUTO_INCREMENT NOT NULL,
+        type enum('receivable','payable') NOT NULL,
+        accountsReceivableId int,
+        accountsPayableId int,
+        customerId int,
+        supplierId int,
+        amount int NOT NULL,
+        paymentMethod enum('cash','qr','transfer') NOT NULL DEFAULT 'cash',
+        reference varchar(255),
+        notes text,
+        userId int NOT NULL,
+        receiptNumber varchar(50),
+        createdAt timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        CONSTRAINT creditPayments_id PRIMARY KEY(id)
+      )
+    `);
+
+    // store settings, production control storage, and BOM recipes
+    await runSQL("store_settings table", `
+      CREATE TABLE IF NOT EXISTS store_settings (
+        id int AUTO_INCREMENT NOT NULL,
+        whatsappPhone varchar(50) NOT NULL DEFAULT '59170000000',
+        whatsappDefaultMessage text,
+        announcementText varchar(255) DEFAULT '🚚 Envíos a todo el país • Coordinación directa por WhatsApp • Productos 100% naturales',
+        announcementActive int DEFAULT 1,
+        currencySymbol varchar(10) NOT NULL DEFAULT 'Bs.',
+        minOrderAmount int DEFAULT 0,
+        storeStatus enum('open','closed') DEFAULT 'open',
+        contactEmail varchar(255) DEFAULT 'contacto@vitalia.bo',
+        contactPhone varchar(50) DEFAULT '+591 70000000',
+        updatedAt timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+        CONSTRAINT store_settings_id PRIMARY KEY(id)
+      )
+    `);
+    await runSQL("kefir_storage table", `
+      CREATE TABLE IF NOT EXISTS kefir_storage (
+        storage_key varchar(100) NOT NULL,
+        storage_value longtext NOT NULL,
+        updated_at timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+        PRIMARY KEY (storage_key)
+      )
+    `);
+    await runSQL("product_recipes table", `
+      CREATE TABLE IF NOT EXISTS product_recipes (
+        id int AUTO_INCREMENT NOT NULL,
+        finishedProductId int NOT NULL,
+        yieldUnits int NOT NULL DEFAULT 1,
+        indirectCostCents int NOT NULL DEFAULT 0,
+        itemsJson text NOT NULL,
+        updatedAt timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+        PRIMARY KEY (id),
+        UNIQUE KEY uq_recipe_product (finishedProductId)
+      )
+    `);
+
+    // missing credit, branchId, and transfer columns on existing tables
+    await runSQL("customers.taxId", `ALTER TABLE customers ADD COLUMN taxId varchar(50)`);
+    await runSQL("customers.creditLimit", `ALTER TABLE customers ADD COLUMN creditLimit int NOT NULL DEFAULT 0`);
+    await runSQL("customers.creditDays", `ALTER TABLE customers ADD COLUMN creditDays int NOT NULL DEFAULT 30`);
+    await runSQL("customers.allowCredit", `ALTER TABLE customers ADD COLUMN allowCredit int NOT NULL DEFAULT 1`);
+    await runSQL("suppliers.creditDays", `ALTER TABLE suppliers ADD COLUMN creditDays int NOT NULL DEFAULT 30`);
+    await runSQL("suppliers.creditLimit", `ALTER TABLE suppliers ADD COLUMN creditLimit int NOT NULL DEFAULT 0`);
+    await runSQL("accountsPayable.supplierId", `ALTER TABLE accountsPayable ADD COLUMN supplierId int NOT NULL DEFAULT 1`);
+    await runSQL("accountsPayable.totalAmount", `ALTER TABLE accountsPayable ADD COLUMN totalAmount int NOT NULL DEFAULT 0`);
+    await runSQL("accountsPayable.paidAmount", `ALTER TABLE accountsPayable ADD COLUMN paidAmount int NOT NULL DEFAULT 0`);
+    await runSQL("accountsPayable.balance", `ALTER TABLE accountsPayable ADD COLUMN balance int NOT NULL DEFAULT 0`);
+    await runSQL("accountsPayable.status enum upgrade", `ALTER TABLE accountsPayable MODIFY COLUMN status enum('unpaid','partially_paid','paid','overdue') NOT NULL DEFAULT 'unpaid'`);
+    await runSQL("accountsPayable.updatedAt", `ALTER TABLE accountsPayable ADD COLUMN updatedAt timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP`);
+    await runSQL("inventory.branchId", `ALTER TABLE inventory ADD COLUMN branchId int NOT NULL DEFAULT 1`);
+    await runSQL("inventory.isVisible", `ALTER TABLE inventory ADD COLUMN isVisible int NOT NULL DEFAULT 1`);
+    await runSQL("inventoryMovements.branchId", `ALTER TABLE inventoryMovements ADD COLUMN branchId int NOT NULL DEFAULT 1`);
+    await runSQL("orders.branchId", `ALTER TABLE orders ADD COLUMN branchId int NOT NULL DEFAULT 1`);
+    await runSQL("operationalExpenses.branchId", `ALTER TABLE operationalExpenses ADD COLUMN branchId int NOT NULL DEFAULT 1`);
+    await runSQL("financialTransactions.branchId", `ALTER TABLE financialTransactions ADD COLUMN branchId int NOT NULL DEFAULT 1`);
+    await runSQL("cash_closures.branchId", `ALTER TABLE cash_closures ADD COLUMN branchId int NOT NULL DEFAULT 1`);
+    await runSQL("cash_openings.branchId", `ALTER TABLE cash_openings ADD COLUMN branchId int NOT NULL DEFAULT 1`);
+    await runSQL("sales.branchId", `ALTER TABLE sales ADD COLUMN branchId int NOT NULL DEFAULT 1`);
+    await runSQL("sales.paymentMethod enum upgrade", `ALTER TABLE sales MODIFY COLUMN paymentMethod enum('cash','qr','transfer','credit') NOT NULL`);
+    await runSQL("sales.dueDate", `ALTER TABLE sales ADD COLUMN dueDate varchar(10)`);
+    await runSQL("sales.adminOverrideUserId", `ALTER TABLE sales ADD COLUMN adminOverrideUserId int`);
+    await runSQL("inventory_transfers.direction enum upgrade", `ALTER TABLE inventory_transfers MODIFY COLUMN direction enum('to_production','to_general','branch_transfer') NOT NULL`);
+    await runSQL("inventory_transfers.sourceBranchId", `ALTER TABLE inventory_transfers ADD COLUMN sourceBranchId int`);
+    await runSQL("inventory_transfers.destinationBranchId", `ALTER TABLE inventory_transfers ADD COLUMN destinationBranchId int`);
+    await runSQL("inventory_transfers.status enum upgrade", `ALTER TABLE inventory_transfers MODIFY COLUMN status enum('pending','in_transit','completed') NOT NULL DEFAULT 'completed'`);
+
+    console.log("\n[EnsureTables] ✅ All tables verified and all columns ensured!");
   } finally {
     await connection.end();
   }
