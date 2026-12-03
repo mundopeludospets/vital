@@ -1040,7 +1040,7 @@ export async function getRepurchaseSuggestions() {
     ordersData = await db.select({
       id: orders.id,
       customerId: orders.customerId,
-      customerName: orders.customerName,
+      customerName: customers.name,
       createdAt: orders.createdAt,
       status: orders.status,
       customerPhone: customers.phone,

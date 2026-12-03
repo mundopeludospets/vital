@@ -751,6 +751,12 @@ export async function ensureTables() {
         CONSTRAINT branches_id PRIMARY KEY(id)
       )
     `);
+    await runSQL("branches.address", `ALTER TABLE branches ADD COLUMN address text`);
+    await runSQL("branches.phone", `ALTER TABLE branches ADD COLUMN phone varchar(50)`);
+    await runSQL("branches.isMainWarehouse", `ALTER TABLE branches ADD COLUMN isMainWarehouse int NOT NULL DEFAULT 0`);
+    await runSQL("branches.status", `ALTER TABLE branches ADD COLUMN status enum('active','inactive') NOT NULL DEFAULT 'active'`);
+    await runSQL("branches.createdAt", `ALTER TABLE branches ADD COLUMN createdAt timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP`);
+    await runSQL("branches.updatedAt", `ALTER TABLE branches ADD COLUMN updatedAt timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP`);
     await runSQL("seed default branch", `
       INSERT INTO branches (id, name, isMainWarehouse, status)
       SELECT 1, 'Sucursal Central', 1, 'active'
@@ -867,6 +873,7 @@ export async function ensureTables() {
     await runSQL("sales.paymentMethod enum upgrade", `ALTER TABLE sales MODIFY COLUMN paymentMethod enum('cash','qr','transfer','credit') NOT NULL`);
     await runSQL("sales.dueDate", `ALTER TABLE sales ADD COLUMN dueDate varchar(10)`);
     await runSQL("sales.adminOverrideUserId", `ALTER TABLE sales ADD COLUMN adminOverrideUserId int`);
+    await runSQL("inventory_transfers.direction", `ALTER TABLE inventory_transfers ADD COLUMN direction enum('to_production','to_general','branch_transfer') NOT NULL DEFAULT 'branch_transfer'`);
     await runSQL("inventory_transfers.direction enum upgrade", `ALTER TABLE inventory_transfers MODIFY COLUMN direction enum('to_production','to_general','branch_transfer') NOT NULL`);
     await runSQL("inventory_transfers.sourceBranchId", `ALTER TABLE inventory_transfers ADD COLUMN sourceBranchId int`);
     await runSQL("inventory_transfers.destinationBranchId", `ALTER TABLE inventory_transfers ADD COLUMN destinationBranchId int`);

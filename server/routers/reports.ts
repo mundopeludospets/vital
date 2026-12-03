@@ -463,11 +463,11 @@ export const reportsRouter = router({
         .groupBy(orders.status);
 
       // Ventas del período
-      const salesStartDate = input?.startDate || new Date(new Date().setDate(1)).toISOString();
-      const salesEndDate = input?.endDate || new Date().toISOString();
+      const salesStartDate = input?.startDate ? parseStart(input.startDate) : new Date(new Date().setDate(1));
+      const salesEndDate = input?.endDate ? parseEnd(input.endDate) : new Date();
       const dateFilterSales = and(
-        gte(sales.createdAt, new Date(salesStartDate)),
-        lte(sales.createdAt, new Date(salesEndDate + " 23:59:59"))
+        gte(sales.createdAt, salesStartDate),
+        lte(sales.createdAt, salesEndDate)
       );
 
       const totalSales = await db
