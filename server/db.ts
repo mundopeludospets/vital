@@ -15,6 +15,7 @@ function getInsertId(result: any): number {
 import {
   InsertUser,
   users,
+  branches,
   customers,
   products,
   inventory,
