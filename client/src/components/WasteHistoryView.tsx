@@ -308,7 +308,7 @@ export function WasteHistoryView({ onOpenRegisterDialog }: WasteHistoryViewProps
                         <div className="flex items-center gap-3">
                           {r.imageUrl ? (
                             <img
-                              src={r.imageUrl}
+                              src={String(r.imageUrl).split(",")[0].trim()}
                               alt={r.productName}
                               className="w-9 h-9 rounded-xl object-cover border border-slate-100"
                             />

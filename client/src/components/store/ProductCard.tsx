@@ -6,6 +6,7 @@ import { useCart } from "@/contexts/CartContext";
 import { useFavorites } from "@/contexts/FavoritesContext";
 import { DURATION_FAST, EASE_STANDARD } from "@/lib/animations";
 import { formatCurrency } from "@/lib/currency";
+import { getPrimaryProductImage, parseProductImages } from "@/lib/images";
 
 interface ProductCardProps {
   product: {
@@ -49,6 +50,9 @@ export function ProductCard({ product }: ProductCardProps) {
     setJustAdded(true);
     setTimeout(() => setJustAdded(false), 1400);
   };
+
+  const images = parseProductImages(product.imageUrl);
+  const primaryImage = getPrimaryProductImage(product.imageUrl);
 
   return (
     <motion.div
@@ -97,13 +101,24 @@ export function ProductCard({ product }: ProductCardProps) {
           </button>
 
           {/* Imagen de producto con escala suave y sombra sutil */}
-          <Link href={`/producto/${product.id}`} className="w-full h-full flex items-center justify-center">
+          <Link href={`/producto/${product.id}`} className="w-full h-full flex items-center justify-center relative">
             <img
-              src={product.imageUrl || "/logo.png"}
+              src={primaryImage}
               alt={product.name}
               loading="lazy"
+              onError={(e) => {
+                const img = e.currentTarget;
+                if (img.dataset.fallbackApplied) return;
+                img.dataset.fallbackApplied = "1";
+                img.src = "/logo.png";
+              }}
               className="max-h-full max-w-full object-contain mix-blend-multiply transition-transform duration-300 group-hover:scale-108 drop-shadow-xs"
             />
+            {images.length > 1 && (
+              <span className="absolute bottom-2 right-2 text-[10px] font-bold bg-white/90 text-[#004B24] px-2 py-0.5 rounded-full border border-[#004B24]/15 shadow-xs">
+                1/{images.length}
+              </span>
+            )}
           </Link>
         </div>
 

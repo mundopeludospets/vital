@@ -4,6 +4,7 @@ import { AnimatePresence, motion } from "framer-motion";
 import { ChevronDown, Sparkles, Tag, ArrowRight } from "lucide-react";
 import { trpc } from "@/lib/trpc";
 import { formatCurrency } from "@/lib/currency";
+import { getPrimaryProductImage } from "@/lib/images";
 import {
   megaMenuVariants,
   megaMenuColumnVariants,
@@ -153,7 +154,7 @@ export function MegaMenu() {
                               </div>
                               <div className="aspect-video w-full rounded-lg overflow-hidden bg-white mb-3 shadow-sm border border-[#004B24]/10">
                                 <img
-                                  src={menuData.featured.imageUrl || "/logo.png"}
+                                  src={getPrimaryProductImage(menuData.featured.imageUrl)}
                                   alt={menuData.featured.name}
                                   className="w-full h-full object-cover hover:scale-105 transition-transform duration-300"
                                 />

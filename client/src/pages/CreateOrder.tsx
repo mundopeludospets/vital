@@ -1109,7 +1109,7 @@ export default function CreateOrder() {
                     <div className="aspect-square bg-slate-50 relative overflow-hidden">
                       {product.imageUrl ? (
                         <img
-                          src={product.imageUrl}
+                          src={String(product.imageUrl).split(",")[0].trim()}
                           alt={product.name}
                           className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
                         />

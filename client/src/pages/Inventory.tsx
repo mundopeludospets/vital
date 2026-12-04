@@ -129,7 +129,7 @@ function ProductThumb({ item }: { item: any }) {
   if (item.product?.imageUrl) {
     return (
       <img
-        src={item.product.imageUrl}
+        src={String(item.product.imageUrl).split(",")[0].trim()}
         alt={item.product?.name || "Producto"}
         className="h-14 w-14 rounded-2xl border border-white/70 object-cover shadow-sm"
       />

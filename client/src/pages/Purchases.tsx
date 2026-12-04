@@ -869,7 +869,7 @@ export default function Purchases() {
                       <Label className="text-xs font-bold text-slate-600 uppercase">Producto / Insumo</Label>
                       <div className="flex gap-2 items-center">
                         {currentItem.productId !== 0 && selectedProduct?.imageUrl ? (
-                          <img src={selectedProduct.imageUrl} alt={selectedProduct.name} className="h-11 w-11 rounded-xl object-cover border flex-shrink-0 bg-white" />
+                          <img src={String(selectedProduct.imageUrl).split(",")[0].trim()} alt={selectedProduct.name} className="h-11 w-11 rounded-xl object-cover border flex-shrink-0 bg-white" />
                         ) : (
                           <div className="h-11 w-11 rounded-xl bg-blue-50 flex items-center justify-center border border-blue-100 flex-shrink-0">
                             <Package className={`h-5 w-5 ${currentItem.productId === 0 ? 'text-blue-300' : 'text-blue-500'}`} />
