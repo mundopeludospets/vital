@@ -1,7 +1,8 @@
 import React, { useState } from "react";
+import { createPortal } from "react-dom";
 import { Link, useLocation } from "wouter";
 import { motion, AnimatePresence } from "framer-motion";
-import { X, ChevronDown, Tag, Heart, ShoppingBag, Phone, ArrowRight, Sparkles } from "lucide-react";
+import { X, ChevronDown, Tag, Heart, ShoppingBag, Phone, Sparkles, Compass } from "lucide-react";
 import { useCart } from "@/contexts/CartContext";
 import { useFavorites } from "@/contexts/FavoritesContext";
 import { trpc } from "@/lib/trpc";
@@ -33,10 +34,10 @@ export function MobileNav({ isOpen, onClose }: MobileNavProps) {
     { id: "packs", label: "Packs y Tratamientos", href: "/categoria/packs" },
   ];
 
-  return (
+  const drawerContent = (
     <AnimatePresence>
       {isOpen && (
-        <div className="fixed inset-0 z-[60] lg:hidden">
+        <div className="fixed inset-0 z-[90] lg:hidden">
           {/* Overlay oscuro */}
           <motion.div
             initial={{ opacity: 0 }}
@@ -52,12 +53,12 @@ export function MobileNav({ isOpen, onClose }: MobileNavProps) {
             animate={{ x: 0 }}
             exit={{ x: "-100%" }}
             transition={{ type: "spring", damping: 25, stiffness: 250 }}
-            className="fixed inset-y-0 left-0 w-[85%] max-w-sm bg-white shadow-2xl flex flex-col z-10 font-['Manrope']"
+            className="fixed inset-y-0 left-0 h-[100dvh] w-[85%] max-w-sm bg-white shadow-2xl flex flex-col z-10 font-['Manrope']"
           >
             {/* Header del panel móvil */}
-            <div className="p-4 border-b border-[#004B24]/10 flex items-center justify-between bg-[#F5F9F6]">
+            <div className="shrink-0 px-4 py-3 border-b border-[#004B24]/10 flex items-center justify-between bg-[#F5F9F6]">
               <div className="flex items-center gap-2">
-                <img src="/logo.png" alt="Vitalia" className="h-11 w-auto object-contain" />
+                <img src="/logo.png" alt="Vitalia" className="h-9 w-auto object-contain" />
               </div>
               <button
                 onClick={onClose}
@@ -69,7 +70,7 @@ export function MobileNav({ isOpen, onClose }: MobileNavProps) {
             </div>
 
             {/* Accesos rápidos superiores */}
-            <div className="grid grid-cols-2 gap-2 p-3 bg-[#EAF6EE] border-b border-[#004B24]/10">
+            <div className="shrink-0 grid grid-cols-2 gap-2 p-3 bg-[#EAF6EE] border-b border-[#004B24]/10">
               <button
                 onClick={() => {
                   onClose();
@@ -199,22 +200,31 @@ export function MobileNav({ isOpen, onClose }: MobileNavProps) {
                   </div>
                 );
               })}
+
+              <Link
+                href="/catalogo"
+                onClick={onClose}
+                className="flex items-center justify-center gap-2 p-3 rounded-xl border border-[#004B24]/15 bg-[#F5F9F6] text-[#004B24] font-bold text-xs hover:bg-[#EAF6EE] transition-colors mt-2"
+              >
+                <Compass size={16} />
+                <span>Ver todo el catálogo</span>
+              </Link>
             </div>
 
             {/* Footer del panel móvil */}
-            <div className="p-4 border-t border-[#004B24]/10 bg-[#F5F9F6] space-y-3">
+            <div className="shrink-0 p-4 pb-[calc(1rem+env(safe-area-inset-bottom))] border-t border-[#004B24]/10 bg-[#F5F9F6] space-y-2.5">
               <a
                 href={`https://wa.me/${whatsappPhone}`}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="w-full flex items-center justify-center gap-2 bg-[#004B24] text-white py-2.5 px-4 rounded-xl font-bold text-xs shadow-md hover:bg-[#031B03] transition-colors"
+                className="w-full flex items-center justify-center gap-2 bg-[#004B24] text-white py-3 px-4 rounded-xl font-bold text-sm shadow-md hover:bg-[#031B03] active:scale-[0.99] transition-all"
               >
-                <Phone size={15} />
+                <Phone size={16} />
                 <span>Asesoría por WhatsApp</span>
               </a>
 
-              <div className="text-center text-[11px] text-[#031B03]/60">
-                Vitalia • Suplementos Naturales Bolivia
+              <div className="text-center text-[11px] font-medium text-[#031B03]/60">
+                Vitalia • Productos Naturales Bolivia
               </div>
             </div>
           </motion.div>
@@ -222,4 +232,7 @@ export function MobileNav({ isOpen, onClose }: MobileNavProps) {
       )}
     </AnimatePresence>
   );
+
+  if (typeof document === "undefined") return null;
+  return createPortal(drawerContent, document.body);
 }
