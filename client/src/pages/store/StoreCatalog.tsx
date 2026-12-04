@@ -1,12 +1,14 @@
 import React, { useState, useMemo } from "react";
 import { useRoute, useLocation, useSearch, Link } from "wouter";
 import { motion } from "framer-motion";
-import { Filter, SlidersHorizontal, Tag, Sparkles, X, ChevronRight, Check } from "lucide-react";
+import { Filter, SlidersHorizontal, Tag, Sparkles, X, ChevronRight, Check, Stethoscope, Phone } from "lucide-react";
 import { StoreLayout } from "@/components/store/StoreLayout";
 import { ProductCard } from "@/components/store/ProductCard";
 import { LeafIcon } from "@/components/store/LeafIcon";
 import { trpc } from "@/lib/trpc";
 import { useFavorites } from "@/contexts/FavoritesContext";
+import { analyzeStoreQuery } from "@shared/recommendations";
+import { POPULAR_STORE_TAGS } from "@shared/storeCategories";
 
 const CATEGORY_NAMES: Record<string, string> = {
   proteinas: "Proteínas",
@@ -54,14 +56,21 @@ export function StoreCatalog() {
     limit: 50,
   });
 
+  const { data: settings } = trpc.store.getSettings.useQuery();
+  const whatsappPhone = settings?.whatsappPhone || "59170000000";
+  const queryAnalysis = useMemo(() => analyzeStoreQuery(searchQ), [searchQ]);
+
   const title = useMemo(() => {
     if (isNewRoute) return "Lo Más Nuevo en Suplementos";
     if (isOffersRoute) return "Ofertas y Descuentos Exclusivos";
     if (onlyFavorites) return "Mis Productos Favoritos";
+    if (queryAnalysis.isHealthQuery) {
+      return `Recomendados para: ${queryAnalysis.whatsappTopic}`;
+    }
     if (searchQ) return `Resultados para "${searchQ}"`;
     if (categorySlug && CATEGORY_NAMES[categorySlug]) return CATEGORY_NAMES[categorySlug];
     return "Catálogo Completo de Suplementos";
-  }, [categorySlug, searchQ, onlyFavorites, isOffersRoute, isNewRoute]);
+  }, [categorySlug, searchQ, onlyFavorites, isOffersRoute, isNewRoute, queryAnalysis]);
 
   // Filtrado local para favoritos si aplica
   const displayedProducts = useMemo(() => {
@@ -84,12 +93,9 @@ export function StoreCatalog() {
 
   const availableTags = [
     { id: "", label: "Todos" },
-    { id: "apto_vegano", label: "Apto Vegano" },
-    { id: "sin_gluten", label: "Sin Gluten" },
-    { id: "organico", label: "Orgánico" },
-    { id: "mas_vendido", label: "Más Vendido" },
-    { id: "inmunidad", label: "Inmunidad" },
-    { id: "energia", label: "Energía" },
+    ...POPULAR_STORE_TAGS.filter((t) =>
+      ["apto_vegano", "sin_gluten", "organico", "mas_vendido", "inmunidad", "energia", "enfoque", "combo"].includes(t.id)
+    ),
   ];
 
   return (
@@ -183,6 +189,36 @@ export function StoreCatalog() {
               })}
             </div>
           </div>
+
+          {/* Banner inteligente cuando se busca por síntoma/necesidad */}
+          {queryAnalysis.isHealthQuery && queryAnalysis.primaryGuidance && (
+            <div className="bg-[#EAF6EE] border border-[#108A11]/25 rounded-2xl p-4 sm:p-5 mb-6 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="flex items-start gap-3">
+                <div className="w-9 h-9 rounded-xl bg-white text-[#004B24] flex items-center justify-center shrink-0 shadow-xs">
+                  <Stethoscope size={18} />
+                </div>
+                <div className="space-y-0.5">
+                  <p className="text-xs font-extrabold text-[#004B24] uppercase tracking-wider">
+                    Análisis Nutricional para «{searchQ}»
+                  </p>
+                  <p className="text-xs text-[#031B03]/80 leading-relaxed">
+                    {queryAnalysis.primaryGuidance}
+                  </p>
+                </div>
+              </div>
+              <a
+                href={`https://wa.me/${whatsappPhone}?text=${encodeURIComponent(
+                  `¡Hola Vitalia! Busqué "${searchQ}" en su catálogo y me gustaría recibir orientación para elegir el mejor producto o pack.`
+                )}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="shrink-0 inline-flex items-center justify-center gap-1.5 bg-[#004B24] hover:bg-[#031B03] text-white text-xs font-bold px-4 py-2.5 rounded-full transition-colors"
+              >
+                <Phone size={13} />
+                <span>Asesoría por WhatsApp</span>
+              </a>
+            </div>
+          )}
 
           {/* Grilla de Productos */}
           {isLoading ? (

@@ -878,6 +878,8 @@ export async function ensureTables() {
     await runSQL("inventory_transfers.sourceBranchId", `ALTER TABLE inventory_transfers ADD COLUMN sourceBranchId int`);
     await runSQL("inventory_transfers.destinationBranchId", `ALTER TABLE inventory_transfers ADD COLUMN destinationBranchId int`);
     await runSQL("inventory_transfers.status enum upgrade", `ALTER TABLE inventory_transfers MODIFY COLUMN status enum('pending','in_transit','completed') NOT NULL DEFAULT 'completed'`);
+    await runSQL("products.symptoms", `ALTER TABLE products ADD COLUMN symptoms text`);
+    await runSQL("products.packItemsJson", `ALTER TABLE products ADD COLUMN packItemsJson text`);
 
     console.log("\n[EnsureTables] ✅ All tables verified and all columns ensured!");
   } finally {

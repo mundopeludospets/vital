@@ -16,6 +16,8 @@ import {
   Info,
   Clock,
   Star,
+  Package,
+  Stethoscope,
 } from "lucide-react";
 import { StoreLayout } from "@/components/store/StoreLayout";
 import { LeafIcon } from "@/components/store/LeafIcon";
@@ -24,6 +26,8 @@ import { trpc } from "@/lib/trpc";
 import { useCart } from "@/contexts/CartContext";
 import { useFavorites } from "@/contexts/FavoritesContext";
 import { formatStoreCurrency } from "@/lib/currency";
+import { getPrimaryProductImage } from "@/lib/images";
+import { HEALTH_SYMPTOMS } from "@shared/recommendations";
 
 export function StoreProductDetail() {
   const [, params] = useRoute("/producto/:id");
@@ -288,7 +292,7 @@ export function StoreProductDetail() {
                 </div>
 
                 {/* Precios en Bolivianos */}
-                <div className="p-4 rounded-2xl bg-[#F5F9F6] border border-[#004B24]/10 flex items-baseline justify-between">
+                <div className="p-4 rounded-2xl bg-[#F5F9F6] border border-[#004B24]/10 flex items-baseline justify-between flex-wrap gap-2">
                   <div className="flex items-baseline gap-3">
                     <span className="text-3xl font-extrabold text-[#004B24]">
                       {formatStoreCurrency(currentPrice, currency)}
@@ -299,12 +303,90 @@ export function StoreProductDetail() {
                       </span>
                     )}
                   </div>
-                  {hasDiscount && (
+                  {(hasDiscount || (product as any).packSavings > 0) && (
                     <span className="text-xs font-extrabold text-[#FF7006] bg-[#FF7006]/10 px-2.5 py-1 rounded-full">
-                      Ahorras {formatStoreCurrency(savings, currency)}
+                      Ahorras{" "}
+                      {formatStoreCurrency(
+                        Math.max(savings, Number((product as any).packSavings || 0)),
+                        currency
+                      )}
                     </span>
                   )}
                 </div>
+
+                {/* ¿Qué incluye este Pack / Tratamiento? */}
+                {Array.isArray((product as any).packComponents) &&
+                  (product as any).packComponents.length > 0 && (
+                    <div className="rounded-2xl bg-[#EAF6EE]/70 border border-[#004B24]/15 p-4 space-y-2.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-extrabold text-[#004B24] uppercase tracking-wider flex items-center gap-1.5">
+                          <Package size={14} />
+                          ¿Qué incluye este Pack / Tratamiento?
+                        </span>
+                        {(product as any).packRegularTotal > currentPrice && (
+                          <span className="text-[11px] font-bold text-[#031B03]/65">
+                            Por separado: {formatStoreCurrency((product as any).packRegularTotal, currency)}
+                          </span>
+                        )}
+                      </div>
+                      <ul className="space-y-1.5">
+                        {(product as any).packComponents.map((comp: any) => (
+                          <li key={comp.id}>
+                            <Link
+                              href={`/producto/${comp.id}`}
+                              className="flex items-center justify-between gap-3 p-2 rounded-xl bg-white hover:bg-[#F5F9F6] border border-[#004B24]/10 transition-colors"
+                            >
+                              <div className="flex items-center gap-2.5 min-w-0">
+                                <img
+                                  src={getPrimaryProductImage(comp.imageUrl)}
+                                  alt={comp.name}
+                                  className="w-9 h-9 rounded-lg object-contain bg-[#F5F9F6] p-0.5 shrink-0"
+                                />
+                                <div className="min-w-0">
+                                  <p className="text-xs font-bold text-[#031B03] truncate">
+                                    {comp.quantity}× {comp.name}
+                                  </p>
+                                  <p className="text-[10px] text-[#031B03]/55">
+                                    {comp.presentationQuantity} {comp.presentationUnit || comp.unit}
+                                  </p>
+                                </div>
+                              </div>
+                              <span className="text-[11px] font-bold text-[#004B24] shrink-0">
+                                Ver →
+                              </span>
+                            </Link>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+
+                {/* Síntomas / Necesidades que atiende */}
+                {product.symptoms && (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="text-[11px] font-bold text-[#031B03]/65 flex items-center gap-1 mr-1">
+                      <Stethoscope size={12} className="text-[#004B24]" />
+                      Indicado para:
+                    </span>
+                    {String(product.symptoms)
+                      .split(",")
+                      .map((s) => s.trim())
+                      .filter(Boolean)
+                      .map((symId) => {
+                        const def = HEALTH_SYMPTOMS.find((h) => h.id === symId);
+                        if (!def) return null;
+                        return (
+                          <Link
+                            key={symId}
+                            href={`/catalogo?q=${encodeURIComponent(def.queryTriggers[0] || symId)}`}
+                            className="text-[11px] font-bold text-[#004B24] bg-[#EAF6EE] hover:bg-[#108A11] hover:text-white px-2.5 py-0.5 rounded-full transition-colors"
+                          >
+                            {def.shortLabel}
+                          </Link>
+                        );
+                      })}
+                  </div>
+                )}
 
                 {/* Estado del Stock */}
                 <div className="flex items-center gap-2 text-xs font-bold text-[#004B24]">
@@ -407,6 +489,24 @@ export function StoreProductDetail() {
               </div>
             </div>
           </div>
+
+          {/* Packs que incluyen este producto */}
+          {Array.isArray((product as any).recommendedPacks) &&
+            (product as any).recommendedPacks.length > 0 && (
+              <div className="space-y-6 mb-12">
+                <div className="flex items-center gap-2">
+                  <Package size={18} className="text-[#FF7006]" />
+                  <h3 className="font-extrabold text-xl text-[#031B03]">
+                    Ahorra Llevándolo en Pack o Tratamiento
+                  </h3>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+                  {(product as any).recommendedPacks.map((pack: any) => (
+                    <ProductCard key={pack.id} product={pack} />
+                  ))}
+                </div>
+              </div>
+            )}
 
           {/* Productos Relacionados */}
           {product.relatedProducts && product.relatedProducts.length > 0 && (

@@ -471,6 +471,8 @@ export const inventoryRouter = router({
         benefits: z.string().optional(),
         isFeatured: z.number().optional(),
         tags: z.string().optional(),
+        symptoms: z.string().optional(),
+        packItemsJson: z.string().optional(),
         inCatalog: z.number().optional(),
         isVisibleInInventory: z.number().optional(),
       })
@@ -508,6 +510,8 @@ export const inventoryRouter = router({
         benefits: input.benefits || null,
         isFeatured: input.isFeatured || 0,
         tags: input.tags || null,
+        symptoms: input.symptoms || null,
+        packItemsJson: input.packItemsJson || null,
         inCatalog: input.inCatalog !== undefined ? input.inCatalog : 0,
         isVisibleInInventory: input.isVisibleInInventory !== undefined ? input.isVisibleInInventory : 1,
       });
@@ -678,6 +682,8 @@ export const inventoryRouter = router({
         benefits: z.string().optional().nullable(),
         isFeatured: z.number().optional().nullable(),
         tags: z.string().optional().nullable(),
+        symptoms: z.string().optional().nullable(),
+        packItemsJson: z.string().optional().nullable(),
         inCatalog: z.number().optional(),
         isVisibleInInventory: z.number().optional(),
       })

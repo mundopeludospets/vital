@@ -1,11 +1,16 @@
 import React, { useState, useMemo, useRef, useEffect } from "react";
 import { useLocation } from "wouter";
-import { Search, X, ArrowUpRight, Sparkles } from "lucide-react";
+import { Search, X, ArrowUpRight, Sparkles, Stethoscope, Phone, Package } from "lucide-react";
 import { trpc } from "@/lib/trpc";
 import { formatCurrency } from "@/lib/currency";
 import { getPrimaryProductImage } from "@/lib/images";
 import { STOREFRONT_CATEGORY_LABELS } from "@shared/storeCategories";
-import { findHighlightRanges, scoreProductSearchMatch } from "@shared/search";
+import {
+  explainProductSearchMatch,
+  findHighlightRanges,
+  scoreProductSearchMatch,
+} from "@shared/search";
+import { analyzeStoreQuery } from "@shared/recommendations";
 
 interface StoreSearchBarProps {
   variant?: "desktop" | "mobile";
@@ -57,9 +62,15 @@ export function StoreSearchBar({
     { limit: 100 },
     { staleTime: 60_000 }
   );
+  const { data: settings } = trpc.store.getSettings.useQuery();
+  const whatsappPhone = settings?.whatsappPhone || "59170000000";
 
   const allProducts = data?.products || [];
   const trimmedQuery = searchQuery.trim();
+  const queryAnalysis = useMemo(
+    () => analyzeStoreQuery(trimmedQuery),
+    [trimmedQuery]
+  );
 
   const { suggestions, totalMatches } = useMemo(() => {
     if (!trimmedQuery) {
@@ -72,7 +83,11 @@ export function StoreSearchBar({
     const ranked = allProducts
       .map((product: any) => ({
         product,
-        score: scoreProductSearchMatch(product, trimmedQuery),
+        score: scoreProductSearchMatch(
+          product,
+          trimmedQuery,
+          product.packComponents || []
+        ),
       }))
       .filter((entry) => entry.score > 0)
       .sort((a, b) => {
@@ -246,26 +261,51 @@ export function StoreSearchBar({
           className="absolute left-0 right-0 top-full mt-1.5 z-50 bg-white rounded-2xl shadow-2xl border border-[#004B24]/15 overflow-hidden max-h-[70vh] overflow-y-auto"
         >
           {/* Encabezado contextual */}
-          <div className="px-4 py-2 bg-[#F5F9F6] border-b border-[#004B24]/10 flex items-center justify-between text-[11px] font-bold text-[#004B24]/80 uppercase tracking-wider">
-            <span className="flex items-center gap-1.5">
-              {trimmedQuery ? (
+          <div className="px-4 py-2 bg-[#F5F9F6] border-b border-[#004B24]/10 flex items-center justify-between gap-2 text-[11px] font-bold text-[#004B24]/90 uppercase tracking-wider">
+            <span className="flex items-center gap-1.5 min-w-0 truncate">
+              {queryAnalysis.isHealthQuery ? (
                 <>
-                  <Search size={12} className="text-[#108A11]" />
-                  Sugerencias ({totalMatches})
+                  <Stethoscope size={13} className="text-[#108A11] shrink-0" />
+                  <span className="truncate">
+                    Orientación: {queryAnalysis.whatsappTopic} ({totalMatches})
+                  </span>
+                </>
+              ) : trimmedQuery ? (
+                <>
+                  <Search size={12} className="text-[#108A11] shrink-0" />
+                  <span>Sugerencias ({totalMatches})</span>
                 </>
               ) : (
                 <>
-                  <Sparkles size={12} className="text-[#108A11]" />
-                  Productos disponibles
+                  <Sparkles size={12} className="text-[#108A11] shrink-0" />
+                  <span>Productos disponibles</span>
                 </>
               )}
             </span>
             {trimmedQuery && (
-              <span className="text-[10px] font-semibold normal-case text-[#031B03]/55">
+              <span className="text-[10px] font-semibold normal-case text-[#031B03]/55 shrink-0">
                 Enter para ver todos
               </span>
             )}
           </div>
+
+          {queryAnalysis.isHealthQuery && queryAnalysis.primaryGuidance && (
+            <div className="px-4 py-2 bg-[#EAF6EE]/60 border-b border-[#004B24]/10 flex items-center justify-between gap-3 text-[11px] text-[#031B03]/80">
+              <p className="leading-snug flex-1">{queryAnalysis.primaryGuidance}</p>
+              <a
+                href={`https://wa.me/${whatsappPhone}?text=${encodeURIComponent(
+                  `¡Hola Vitalia! Busqué "${trimmedQuery}" en la tienda y quisiera asesoría sobre qué suplemento o pack elegir.`
+                )}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                onMouseDown={(e) => e.stopPropagation()}
+                className="shrink-0 inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#004B24] text-white text-[10px] font-bold hover:bg-[#031B03]"
+              >
+                <Phone size={10} />
+                Asesoría
+              </a>
+            </div>
+          )}
 
           {suggestions.length > 0 ? (
             <ul className="divide-y divide-[#004B24]/5">
@@ -284,6 +324,14 @@ export function StoreSearchBar({
                   product.presentationQuantity && product.presentationUnit
                     ? `${product.presentationQuantity} ${product.presentationUnit}`
                     : product.unit || "";
+                const reasonBadge = queryAnalysis.isHealthQuery
+                  ? explainProductSearchMatch(
+                      product,
+                      trimmedQuery,
+                      product.packComponents || []
+                    )
+                  : null;
+                const isPack = product.storefrontCategory === "packs";
 
                 return (
                   <li key={product.id}>
@@ -318,15 +366,27 @@ export function StoreSearchBar({
                             query={trimmedQuery}
                           />
                         </p>
-                        <div className="flex items-center gap-2 mt-0.5 text-[11px] text-[#031B03]/60">
+                        <div className="flex flex-wrap items-center gap-1.5 mt-0.5 text-[11px] text-[#031B03]/60">
+                          {isPack && (
+                            <span className="inline-flex items-center gap-0.5 text-[10px] font-extrabold text-[#FF7006] bg-[#FFF3EC] px-1.5 py-0.5 rounded-full">
+                              <Package size={9} />
+                              Pack
+                            </span>
+                          )}
                           <span className="text-[#004B24] font-semibold truncate">
                             {categoryLabel}
                           </span>
-                          {presentation && (
-                            <>
-                              <span>•</span>
-                              <span className="truncate">{presentation}</span>
-                            </>
+                          {reasonBadge ? (
+                            <span className="text-[10px] font-bold text-[#004B24] bg-[#EAF6EE] px-2 py-0.5 rounded-full truncate">
+                              {reasonBadge}
+                            </span>
+                          ) : (
+                            presentation && (
+                              <>
+                                <span>•</span>
+                                <span className="truncate">{presentation}</span>
+                              </>
+                            )
                           )}
                         </div>
                       </div>

@@ -19,9 +19,9 @@ import {
 } from "@/components/ui/dialog";
 import { toast } from "sonner";
 import { parseInputAmount } from "@/lib/currency";
-import { Plus, X, Globe, Sparkles, Tag, ShieldCheck, HeartPulse } from "lucide-react";
-import { Textarea } from "@/components/ui/textarea";
-import { Checkbox } from "@/components/ui/checkbox";
+import { Plus, X, ShieldCheck, HeartPulse } from "lucide-react";
+import { ProductStorefrontSection } from "./ProductStorefrontSection";
+import { PackComponentItem } from "@shared/storeCategories";
 
 interface AddProductDialogProps {
   onProductAdded?: () => void;
@@ -60,37 +60,11 @@ export function AddProductDialog({ onProductAdded }: AddProductDialogProps) {
     nutritionalInfo: "",
     isFeatured: 0,
     tags: [] as string[],
+    symptoms: [] as string[],
+    packItems: [] as PackComponentItem[],
   });
   const [activeImageIndex, setActiveImageIndex] = useState<1 | 2 | 3>(1);
   const [uploadingSlot, setUploadingSlot] = useState<number | null>(null);
-
-  const STOREFRONT_CATEGORIES = [
-    { value: "none", label: "No mostrar en Tienda Online (Solo Inventario Interno)" },
-    { value: "proteinas", label: "Proteínas" },
-    { value: "vitaminas_minerales", label: "Vitaminas y Minerales" },
-    { value: "bienestar_natural", label: "Bienestar Natural" },
-    { value: "packs", label: "Packs y Tratamientos" },
-  ];
-
-  const POPULAR_TAGS = [
-    { id: "apto_vegano", label: "Apto Vegano" },
-    { id: "sin_gluten", label: "Sin Gluten" },
-    { id: "organico", label: "Orgánico" },
-    { id: "mas_vendido", label: "Más Vendido" },
-    { id: "inmunidad", label: "Inmunidad" },
-    { id: "energia", label: "Energía" },
-    { id: "nuevo", label: "Nuevo Lanzamiento" },
-  ];
-
-  const handleToggleTag = (tagId: string) => {
-    setFormData((prev) => {
-      const exists = prev.tags.includes(tagId);
-      const newTags = exists
-        ? prev.tags.filter((t) => t !== tagId)
-        : [...prev.tags, tagId];
-      return { ...prev, tags: newTags };
-    });
-  };
 
   const createProductMutation = trpc.inventory.createProduct.useMutation({
     onSuccess: () => {
@@ -124,6 +98,8 @@ export function AddProductDialog({ onProductAdded }: AddProductDialogProps) {
         nutritionalInfo: "",
         isFeatured: 0,
         tags: [],
+        symptoms: [],
+        packItems: [],
       });
       setActiveImageIndex(1);
       onProductAdded?.();
@@ -284,6 +260,11 @@ export function AddProductDialog({ onProductAdded }: AddProductDialogProps) {
       nutritionalInfo: formData.nutritionalInfo || undefined,
       isFeatured: formData.isFeatured ? 1 : 0,
       tags: formData.tags.length > 0 ? formData.tags.join(",") : undefined,
+      symptoms: formData.symptoms.length > 0 ? formData.symptoms.join(",") : undefined,
+      packItemsJson:
+        formData.storefrontCategory === "packs" && formData.packItems.length > 0
+          ? JSON.stringify(formData.packItems)
+          : undefined,
     });
   };
 
@@ -675,143 +656,27 @@ export function AddProductDialog({ onProductAdded }: AddProductDialogProps) {
           {/* Solo visible si el producto está destinado a la venta */}
           {/* ================================================================ */}
           {formData.status === "active" && (
-            <div className="border border-[#004B24]/20 rounded-2xl p-5 bg-[#F5F9F6] dark:bg-slate-900/60 space-y-4 animate-in fade-in duration-200">
-              <div className="flex items-center gap-2 pb-2 border-b border-[#004B24]/10">
-                <Globe className="h-5 w-5 text-[#004B24]" />
-                <div>
-                  <Label className="text-base font-extrabold text-[#031B03] dark:text-white block">
-                    Visibilidad y Ficha en Tienda Online
-                  </Label>
-                  <p className="text-xs text-muted-foreground">
-                    Configura cómo se verá este producto en la web pública, categorías, badges y descripción clínica.
-                  </p>
-                </div>
-              </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div className="space-y-2">
-                <Label htmlFor="storefrontCategory" className="text-xs font-bold text-slate-700">
-                  Categoría en Tienda Online
-                </Label>
-                <Select
-                  value={formData.storefrontCategory}
-                  onValueChange={(value) => setFormData((prev) => ({ ...prev, storefrontCategory: value }))}
-                >
-                  <SelectTrigger id="storefrontCategory" className="h-11 rounded-xl bg-white border-[#004B24]/20">
-                    <SelectValue placeholder="Seleccionar categoría web" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {STOREFRONT_CATEGORIES.map((cat) => (
-                      <SelectItem key={cat.value} value={cat.value}>
-                        {cat.label}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-
-              <div className="space-y-2">
-                <Label htmlFor="storefrontSubcategory" className="text-xs font-bold text-slate-700">
-                  Subcategoría / Presentación
-                </Label>
-                <Input
-                  id="storefrontSubcategory"
-                  placeholder="Ej: Polvo, Cápsulas, Aceite, Gomitas"
-                  value={formData.storefrontSubcategory}
-                  className="h-11 rounded-xl bg-white border-[#004B24]/20"
-                  onChange={(e) => setFormData((prev) => ({ ...prev, storefrontSubcategory: e.target.value }))}
-                />
-              </div>
-            </div>
-
-            {/* Checkboxes de Destacado / Novedad */}
-            <div className="flex flex-wrap items-center gap-6 pt-2">
-              <label className="flex items-center gap-2 cursor-pointer text-xs font-bold text-[#031B03]">
-                <Checkbox
-                  checked={formData.isFeatured === 1}
-                  onCheckedChange={(checked) => setFormData((prev) => ({ ...prev, isFeatured: checked ? 1 : 0 }))}
-                />
-                <span className="flex items-center gap-1">
-                  <Sparkles size={14} className="text-[#FF7006]" />
-                  Producto Destacado (Aparece en "Los Más Elegidos" y Mega Menú)
-                </span>
-              </label>
-            </div>
-
-            {/* Selector de Etiquetas y Filtros Rápidos (Apto Vegano, Sin Gluten, etc.) */}
-            <div className="space-y-2 pt-2">
-              <Label className="text-xs font-bold text-slate-700 flex items-center gap-1.5">
-                <Tag size={13} className="text-[#004B24]" />
-                Filtros y Etiquetas del Producto (Tags):
-              </Label>
-              <div className="flex flex-wrap gap-2">
-                {POPULAR_TAGS.map((tag) => {
-                  const isSelected = formData.tags.includes(tag.id);
-                  return (
-                    <button
-                      type="button"
-                      key={tag.id}
-                      onClick={() => handleToggleTag(tag.id)}
-                      className={`text-xs font-bold px-3 py-1.5 rounded-full transition-all border ${
-                        isSelected
-                          ? "bg-[#004B24] text-white border-[#004B24] shadow-xs"
-                          : "bg-white text-[#031B03]/80 border-[#004B24]/20 hover:bg-[#EAF6EE]"
-                      }`}
-                    >
-                      {tag.label}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            {/* Campos de texto para las Pestañas de la Ficha del Producto */}
-            <div className="space-y-3 pt-3 border-t border-[#004B24]/10">
-              <div className="space-y-1.5">
-                <Label htmlFor="description" className="text-xs font-bold text-slate-700">
-                  Descripción y Acción (Pestaña 1)
-                </Label>
-                <Textarea
-                  id="description"
-                  rows={2}
-                  placeholder="Ej: Fórmula natural de grado clínico desarrollada para máxima absorción y biodisponibilidad..."
-                  value={formData.description}
-                  className="bg-white border-[#004B24]/20 rounded-xl text-xs"
-                  onChange={(e) => setFormData((prev) => ({ ...prev, description: e.target.value }))}
-                />
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div className="space-y-1.5">
-                  <Label htmlFor="benefits" className="text-xs font-bold text-slate-700">
-                    Beneficios Clínicos (Pestaña 2)
-                  </Label>
-                  <Textarea
-                    id="benefits"
-                    rows={2}
-                    placeholder="Ej: Refuerza el sistema inmunológico, salud ósea, reduce estrés..."
-                    value={formData.benefits}
-                    className="bg-white border-[#004B24]/20 rounded-xl text-xs"
-                    onChange={(e) => setFormData((prev) => ({ ...prev, benefits: e.target.value }))}
-                  />
-                </div>
-
-                <div className="space-y-1.5">
-                  <Label htmlFor="nutritionalInfo" className="text-xs font-bold text-slate-700">
-                    Información Nutricional (Pestaña 3)
-                  </Label>
-                  <Textarea
-                    id="nutritionalInfo"
-                    rows={2}
-                    placeholder="Ej: Por cápsula: Vitamina D3 5000 UI, K2 MK7 100mcg..."
-                    value={formData.nutritionalInfo}
-                    className="bg-white border-[#004B24]/20 rounded-xl text-xs"
-                    onChange={(e) => setFormData((prev) => ({ ...prev, nutritionalInfo: e.target.value }))}
-                  />
-                </div>
-              </div>
-            </div>
-          </div>
+            <ProductStorefrontSection
+              productName={formData.name}
+              idPrefix="add"
+              storefrontCategory={formData.storefrontCategory}
+              storefrontSubcategory={formData.storefrontSubcategory}
+              description={formData.description}
+              benefits={formData.benefits}
+              nutritionalInfo={formData.nutritionalInfo}
+              isFeatured={formData.isFeatured}
+              tags={formData.tags}
+              symptoms={formData.symptoms}
+              packItems={formData.packItems}
+              onChange={(patch) => setFormData((prev) => ({ ...prev, ...patch }))}
+              onApplyPackPricing={(salePriceBs, discountPriceBs) =>
+                setFormData((prev) => ({
+                  ...prev,
+                  salePrice: salePriceBs,
+                  discountPrice: discountPriceBs,
+                }))
+              }
+            />
           )}
 
           {/* ================================================================ */}

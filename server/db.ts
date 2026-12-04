@@ -4,6 +4,7 @@ import mysql from "mysql2/promise";
 import fs from "fs";
 import path from "path";
 import * as schema from "../drizzle/schema";
+import { parsePackItems } from "../shared/storeCategories";
 
 function getInsertId(result: any): number {
   if (Array.isArray(result) && result.length > 0) {
@@ -1132,11 +1133,39 @@ export async function getOrdersByDeliveryPerson(userId: number) {
     .where(eq(orders.deliveryPersonId, userId));
 }
 
+/**
+ * Expande items de pedidos que correspondan a Packs/Tratamientos hacia sus productos componentes
+ * para descontar o restaurar existencias reales de cada suplemento incluido.
+ */
+async function expandPackOrderItems(db: any, items: InsertOrderItem[]): Promise<InsertOrderItem[]> {
+  const allProds: any[] = db ? await db.select().from(products) : MOCK_PRODUCTS;
+  const prodById = new Map<number, any>(allProds.map((p: any) => [Number(p.id), p]));
+  const expanded: InsertOrderItem[] = [];
+
+  for (const item of items) {
+    const prod = prodById.get(Number(item.productId));
+    const packComponents = parsePackItems(prod?.packItemsJson);
+    if (packComponents.length > 0) {
+      for (const comp of packComponents) {
+        expanded.push({
+          ...item,
+          productId: comp.productId,
+          quantity: Math.max(1, item.quantity) * Math.max(1, comp.quantity),
+        });
+      }
+    } else {
+      expanded.push(item);
+    }
+  }
+  return expanded;
+}
+
 // Deduce inventory when an order is created (FEFO: First Expired, First Out)
 export async function deductInventoryForOrder(orderId: number, orderNumber: string, items: InsertOrderItem[]) {
   const db = await getDb();
+  const effectiveItems = await expandPackOrderItems(db, items);
   if (!db) {
-    for (const item of items) {
+    for (const item of effectiveItems) {
       // En modo demo, buscamos lotes del producto ordenados por fecha de vencimiento
       const batches = MOCK_INVENTORY
         .filter(i => i.productId === item.productId)
@@ -1196,7 +1225,7 @@ export async function deductInventoryForOrder(orderId: number, orderNumber: stri
   }
 
   await db.transaction(async (tx: any) => {
-    for (const item of items) {
+    for (const item of effectiveItems) {
       // Buscar lotes ordenados por fecha de vencimiento (FEFO)
       const batches = await tx.select()
         .from(inventory)
@@ -1251,8 +1280,9 @@ export async function deductInventoryForOrder(orderId: number, orderNumber: stri
 // Restore inventory when an order is cancelled
 export async function restoreInventoryForOrder(orderId: number, orderNumber: string, items: InsertOrderItem[]) {
   const db = await getDb();
+  const effectiveItems = await expandPackOrderItems(db, items);
   if (!db) {
-    for (const item of items) {
+    for (const item of effectiveItems) {
       const inv = MOCK_INVENTORY.find(i => i.productId === item.productId);
       if (inv) {
         inv.quantity += item.quantity;
@@ -1273,7 +1303,7 @@ export async function restoreInventoryForOrder(orderId: number, orderNumber: str
   }
 
   await db.transaction(async (tx: any) => {
-    for (const item of items) {
+    for (const item of effectiveItems) {
       const invRows = await tx.select().from(inventory).where(eq(inventory.productId, item.productId)).limit(1);
       const inv = invRows[0];
       if (inv) {

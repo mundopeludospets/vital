@@ -129,6 +129,8 @@ export const products = mysqlTable("products", {
   benefits: text("benefits"),
   isFeatured: int("isFeatured").default(0), // 1 para producto destacado en mega menú / home
   tags: varchar("tags", { length: 255 }), // 'apto_vegano,sin_gluten,organico'
+  symptoms: text("symptoms"), // 'gastritis,digestion,estres_ansiedad,sueno_descanso'
+  packItemsJson: text("packItemsJson"), // JSON con [{ productId, quantity }] si es Pack o Tratamiento
   inCatalog: int("inCatalog").default(1), // 1 = Publicado y disponible para la venta en Catálogo, 0 = Solo en inventario / no vendible
   isVisibleInInventory: int("isVisibleInInventory").default(1), // 1 = Visible en inventario, 0 = Oculto / archivado en inventario
   createdAt: timestamp("createdAt").defaultNow().notNull(),

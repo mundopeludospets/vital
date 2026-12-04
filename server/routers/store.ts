@@ -15,6 +15,79 @@ import {
 import * as schema from "../../drizzle/schema";
 import { eq, desc, and } from "drizzle-orm";
 import { scoreProductSearchMatch } from "../../shared/search";
+import { computePackStock, parsePackItems } from "../../shared/storeCategories";
+
+function buildStockMap(allInvRows: any[]): Record<number, number> {
+  const stockByProductId: Record<number, number> = {};
+  for (const row of allInvRows) {
+    const pid = Number(row.productId || 0);
+    if (!pid) continue;
+    stockByProductId[pid] = (stockByProductId[pid] || 0) + Number(row.quantity || 0);
+  }
+  return stockByProductId;
+}
+
+function enrichStoreProduct(
+  prod: any,
+  productById: Map<number, any>,
+  stockByProductId: Record<number, number>
+) {
+  const directStock = stockByProductId[prod.id] || 0;
+  const parsedPackItems = parsePackItems(prod.packItemsJson);
+  const packComponents = parsedPackItems
+    .map((item) => {
+      const comp = productById.get(item.productId);
+      if (!comp) return null;
+      return {
+        id: comp.id,
+        name: comp.name,
+        imageUrl: comp.imageUrl,
+        salePrice: Number(comp.salePrice || 0),
+        discountPrice: Number(comp.discountPrice || 0),
+        quantity: item.quantity,
+        stock: stockByProductId[comp.id] || 0,
+        unit: comp.unit,
+        presentationQuantity: comp.presentationQuantity,
+        presentationUnit: comp.presentationUnit,
+        benefits: comp.benefits,
+        symptoms: comp.symptoms,
+      };
+    })
+    .filter((c): c is NonNullable<typeof c> => Boolean(c));
+
+  const packRegularTotal = packComponents.reduce((sum, comp) => {
+    const unitPrice =
+      comp.discountPrice > 0 && comp.discountPrice < comp.salePrice
+        ? comp.discountPrice
+        : comp.salePrice;
+    return sum + unitPrice * comp.quantity;
+  }, 0);
+
+  const effectivePrice =
+    (prod.discountPrice || 0) > 0 && prod.discountPrice < prod.salePrice
+      ? prod.discountPrice
+      : prod.salePrice || 0;
+
+  const packSavings =
+    packRegularTotal > 0 && effectivePrice > 0
+      ? Math.max(0, packRegularTotal - effectivePrice)
+      : 0;
+
+  const computedStock =
+    parsedPackItems.length > 0 && directStock <= 0
+      ? computePackStock(parsedPackItems, stockByProductId)
+      : directStock;
+
+  return {
+    ...prod,
+    stock: computedStock,
+    hasDiscount: (prod.discountPrice || 0) > 0 && prod.discountPrice < prod.salePrice,
+    savingsAmount: (prod.discountPrice || 0) > 0 ? prod.salePrice - prod.discountPrice : 0,
+    packComponents,
+    packRegularTotal,
+    packSavings,
+  };
+}
 
 const CATEGORIES_META = [
   {
@@ -121,6 +194,8 @@ export const storeRouter = router({
 
       // Asociar stock real desde tabla inventory y filtrar exclusivamente productos publicados en Catálogo
       const allInvRows = db ? await db.select().from(schema.inventory) : MOCK_INVENTORY;
+      const stockByProductId = buildStockMap(allInvRows);
+      const productById = new Map<number, any>(allProducts.map((p: any) => [p.id, p]));
 
       const productsWithStock = allProducts
         .filter(
@@ -128,16 +203,7 @@ export const storeRouter = router({
             p.inCatalog === 1 &&
             p.category === "finished_product"
         )
-        .map(prod => {
-          const invs = allInvRows.filter((i: any) => i.productId === prod.id);
-          const stock = invs.reduce((sum: number, curr: any) => sum + (curr.quantity || 0), 0);
-          return {
-            ...prod,
-            stock,
-            hasDiscount: (prod.discountPrice || 0) > 0 && prod.discountPrice < prod.salePrice,
-            savingsAmount: (prod.discountPrice || 0) > 0 ? prod.salePrice - prod.discountPrice : 0,
-          };
-        });
+        .map((prod) => enrichStoreProduct(prod, productById, stockByProductId));
 
       let filtered = productsWithStock;
 
@@ -159,7 +225,7 @@ export const storeRouter = router({
         filtered = filtered
           .map((p) => ({
             product: p,
-            score: scoreProductSearchMatch(p, searchTerm),
+            score: scoreProductSearchMatch(p, searchTerm, p.packComponents || []),
           }))
           .filter((entry) => entry.score > 0)
           .sort((a, b) => b.score - a.score)
@@ -218,31 +284,40 @@ export const storeRouter = router({
         throw new TRPCError({ code: "NOT_FOUND", message: "Producto no disponible en el catálogo de la tienda" });
       }
 
-      // Stock real desde inventario
-      let stock = 0;
-      if (db) {
-        const invs = await db.select().from(schema.inventory).where(eq(schema.inventory.productId, product.id));
-        stock = invs.reduce((sum: number, curr: any) => sum + (curr.quantity || 0), 0);
-      } else {
-        const invs = MOCK_INVENTORY.filter((i: any) => i.productId === product.id);
-        stock = invs.reduce((sum: number, curr: any) => sum + (curr.quantity || 0), 0);
-      }
+      // Stock real + componentes de pack y packs recomendados que incluyen este producto
+      const allSource = db ? await db.select().from(schema.products) : MOCK_PRODUCTS;
+      const allInvRows = db ? await db.select().from(schema.inventory) : MOCK_INVENTORY;
+      const stockByProductId = buildStockMap(allInvRows);
+      const productById = new Map<number, any>(allSource.map((p: any) => [p.id, p]));
+      const enrichedProduct = enrichStoreProduct(product, productById, stockByProductId);
+
+      // Packs publicados que incluyen este producto (para sugerir "Ahorra llevándolo en Pack")
+      const recommendedPacks = allSource
+        .filter(
+          (p: any) =>
+            p.id !== product.id &&
+            p.status === "active" &&
+            p.inCatalog === 1 &&
+            parsePackItems(p.packItemsJson).some((item) => item.productId === product.id)
+        )
+        .map((p: any) => enrichStoreProduct(p, productById, stockByProductId))
+        .slice(0, 3);
 
       // Productos relacionados de la misma categoría publicados en catálogo
-      const allSource = db ? await db.select().from(schema.products) : MOCK_PRODUCTS;
-      const related = allSource.filter(
-        (p: any) =>
-          p.id !== product.id &&
-          p.status === "active" &&
-          p.inCatalog === 1 &&
-          p.storefrontCategory === product.storefrontCategory
-      ).slice(0, 4);
+      const related = allSource
+        .filter(
+          (p: any) =>
+            p.id !== product.id &&
+            p.status === "active" &&
+            p.inCatalog === 1 &&
+            p.storefrontCategory === product.storefrontCategory
+        )
+        .slice(0, 4);
 
       return {
-        ...product,
-        stock,
-        hasDiscount: (product.discountPrice || 0) > 0 && product.discountPrice < product.salePrice,
+        ...enrichedProduct,
         relatedProducts: related,
+        recommendedPacks,
       };
     }),
 
@@ -336,6 +411,8 @@ export const storeRouter = router({
           {
             title: "Por objetivo",
             links: [
+              { label: "Pack Digestivo y Gástrico", subcategory: "pack_digestivo" },
+              { label: "Pack Sueño y Control del Estrés", subcategory: "pack_sueno_estres" },
               { label: "Pack Vitalidad & Energía Diaria", subcategory: "pack_energia" },
               { label: "Pack Inmunidad Blindada", subcategory: "pack_inmunidad" },
               { label: "Pack Belleza Celular & Piel", subcategory: "pack_belleza" },

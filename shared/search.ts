@@ -1,31 +1,37 @@
+import {
+  analyzeStoreQuery,
+  evaluateClinicalProductMatch,
+  normalizeClinicalText,
+} from "./recommendations";
+
 export type SearchableProduct = {
+  id?: number;
   name?: string | null;
   code?: string | null;
   description?: string | null;
   benefits?: string | null;
+  nutritionalInfo?: string | null;
   storefrontCategory?: string | null;
   storefrontSubcategory?: string | null;
   tags?: string | null;
+  symptoms?: string | null;
 };
 
 /**
  * Normaliza texto para búsquedas insensibles a mayúsculas y tildes/diacríticos.
  */
 export function normalizeSearchText(value: string): string {
-  return value
-    .toLowerCase()
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .trim();
+  return normalizeClinicalText(value);
 }
 
 /**
- * Calcula un puntaje de relevancia (>= 0) para ordenar resultados tipo Google.
- * Retorna 0 cuando el producto no coincide con la consulta.
+ * Calcula un puntaje de relevancia combinando coincidencia textual exacta/por prefijo
+ * y afinidad clínica por síntomas o necesidades (ej. "gastritis", "insomnio", "estrés").
  */
 export function scoreProductSearchMatch(
   product: SearchableProduct,
-  rawQuery: string
+  rawQuery: string,
+  componentProducts: SearchableProduct[] = []
 ): number {
   const normQuery = normalizeSearchText(rawQuery);
   if (!normQuery) return 0;
@@ -33,66 +39,85 @@ export function scoreProductSearchMatch(
   const tokens = normQuery.split(/\s+/).filter(Boolean);
   if (tokens.length === 0) return 0;
 
+  let textScore = 0;
   const normName = normalizeSearchText(product.name || "");
   const nameWords = normName.split(/[^a-z0-9]+/).filter(Boolean);
 
   if (normName.startsWith(normQuery)) {
-    return 100;
+    textScore = 100;
+  } else if (nameWords.some((word) => word.startsWith(normQuery))) {
+    textScore = 80;
+  } else if (
+    tokens.every((token) => nameWords.some((word) => word.startsWith(token)))
+  ) {
+    textScore = 70;
+  } else if (normName.includes(normQuery)) {
+    textScore = 55;
+  } else if (tokens.every((token) => normName.includes(token))) {
+    textScore = 45;
+  } else {
+    const normCategory = normalizeSearchText(
+      [
+        product.storefrontCategory,
+        product.storefrontSubcategory,
+        product.tags,
+        product.symptoms,
+        product.code,
+      ]
+        .filter(Boolean)
+        .join(" ")
+    );
+
+    if (normQuery.length < 2) {
+      const catWords = normCategory.split(/[^a-z0-9]+/).filter(Boolean);
+      textScore = catWords.some((w) => w.startsWith(normQuery)) ? 30 : 0;
+    } else {
+      const metaCombined = `${normName} ${normCategory}`;
+      if (tokens.every((token) => metaCombined.includes(token))) {
+        textScore = 30;
+      } else {
+        const componentText = componentProducts
+          .map((c) => `${c.name || ""} ${c.benefits || ""} ${c.symptoms || ""}`)
+          .join(" ");
+        const normFull = normalizeSearchText(
+          [metaCombined, product.benefits, product.description, componentText]
+            .filter(Boolean)
+            .join(" ")
+        );
+        if (tokens.every((token) => normFull.includes(token))) {
+          textScore = 15;
+        }
+      }
+    }
   }
 
-  if (nameWords.some((word) => word.startsWith(normQuery))) {
-    return 80;
-  }
-
-  const allTokensMatchWordPrefix = tokens.every((token) =>
-    nameWords.some((word) => word.startsWith(token))
+  // Capa semántica por síntoma o necesidad de salud (ej. "gastritis", "dormir", "memoria")
+  const analysis = analyzeStoreQuery(rawQuery);
+  const clinical = evaluateClinicalProductMatch(
+    product,
+    analysis,
+    componentProducts
   );
-  if (allTokensMatchWordPrefix) {
-    return 70;
+
+  // Si hubo coincidencia por nombre directo, suma afinidad clínica como desempate;
+  // si no apareció literal en el texto (ej. "gastritis"), usa el puntaje clínico ponderado.
+  if (textScore > 0) {
+    return textScore + Math.round(clinical.score * 0.4);
   }
+  return clinical.score;
+}
 
-  if (normName.includes(normQuery)) {
-    return 55;
-  }
-
-  const allTokensInName = tokens.every((token) => normName.includes(token));
-  if (allTokensInName) {
-    return 45;
-  }
-
-  const normCategory = normalizeSearchText(
-    [
-      product.storefrontCategory,
-      product.storefrontSubcategory,
-      product.tags,
-      product.code,
-    ]
-      .filter(Boolean)
-      .join(" ")
-  );
-
-  // Para consultas de 1 solo carácter evitamos ruido en descripciones largas
-  if (normQuery.length < 2) {
-    const catWords = normCategory.split(/[^a-z0-9]+/).filter(Boolean);
-    return catWords.some((w) => w.startsWith(normQuery)) ? 30 : 0;
-  }
-
-  const metaCombined = `${normName} ${normCategory}`;
-  if (tokens.every((token) => metaCombined.includes(token))) {
-    return 30;
-  }
-
-  const normFull = normalizeSearchText(
-    [metaCombined, product.benefits, product.description]
-      .filter(Boolean)
-      .join(" ")
-  );
-
-  if (tokens.every((token) => normFull.includes(token))) {
-    return 15;
-  }
-
-  return 0;
+/**
+ * Devuelve una explicación breve del motivo de recomendación para mostrar en la UI.
+ */
+export function explainProductSearchMatch(
+  product: SearchableProduct,
+  rawQuery: string,
+  componentProducts: SearchableProduct[] = []
+): string | null {
+  const analysis = analyzeStoreQuery(rawQuery);
+  if (!analysis.isHealthQuery) return null;
+  return evaluateClinicalProductMatch(product, analysis, componentProducts).reason;
 }
 
 /**
