@@ -236,7 +236,7 @@ export function StoreHome() {
               {HERO_SLIDES.map((s) => (
                 <div
                   key={s.id}
-                  className="w-full flex-shrink-0 relative min-h-[420px] sm:min-h-[460px] flex items-center px-6 py-12 md:px-14 overflow-hidden"
+                  className="w-full flex-shrink-0 relative min-h-[420px] sm:min-h-[460px] flex items-center px-6 pt-10 pb-16 md:px-16 md:py-12 overflow-hidden"
                 >
                   {/* Imagen de fondo del banner de suplementos (Nítida y con colores naturales) */}
                   <img
@@ -298,36 +298,54 @@ export function StoreHome() {
               ))}
             </div>
 
-            {/* Flechas de navegación (dentro del banner) */}
+            {/* Flechas de navegación laterales (solo tablet/escritorio para no tapar contenido en móvil) */}
             <button
               onClick={prevHero}
-              className="absolute left-3 top-1/2 -translate-y-1/2 z-20 w-10 h-10 rounded-full bg-black/40 backdrop-blur-md text-white flex items-center justify-center hover:bg-black/60 transition-colors border border-white/20"
+              className="hidden md:flex absolute left-3 top-1/2 -translate-y-1/2 z-20 w-10 h-10 rounded-full bg-black/40 backdrop-blur-md text-white items-center justify-center hover:bg-black/60 transition-colors border border-white/20"
               aria-label="Anterior slide"
             >
               <ChevronLeft size={20} />
             </button>
             <button
               onClick={nextHero}
-              className="absolute right-3 top-1/2 -translate-y-1/2 z-20 w-10 h-10 rounded-full bg-black/40 backdrop-blur-md text-white flex items-center justify-center hover:bg-black/60 transition-colors border border-white/20"
+              className="hidden md:flex absolute right-3 top-1/2 -translate-y-1/2 z-20 w-10 h-10 rounded-full bg-black/40 backdrop-blur-md text-white items-center justify-center hover:bg-black/60 transition-colors border border-white/20"
               aria-label="Siguiente slide"
             >
               <ChevronRight size={20} />
             </button>
 
-            {/* Indicadores de los 4 slides */}
-            <div className="absolute bottom-4 left-1/2 -translate-x-1/2 z-20 flex gap-2">
-              {HERO_SLIDES.map((_, i) => (
+            {/* Barra inferior de indicadores (en móvil incluye controles compactos sin cubrir la imagen) */}
+            <div className="absolute bottom-3.5 left-0 right-0 px-5 z-20 flex items-center justify-between md:justify-center">
+              <div className="flex gap-2">
+                {HERO_SLIDES.map((_, i) => (
+                  <button
+                    key={i}
+                    onClick={() => goHero(i)}
+                    className={`transition-all rounded-full ${
+                      i === heroIndex
+                        ? "w-8 h-2.5 bg-[#FF7006] shadow-sm"
+                        : "w-2.5 h-2.5 bg-white/40 hover:bg-white/70"
+                    }`}
+                    aria-label={`Ir al slide ${i + 1}`}
+                  />
+                ))}
+              </div>
+              <div className="flex md:hidden items-center gap-2">
                 <button
-                  key={i}
-                  onClick={() => goHero(i)}
-                  className={`transition-all rounded-full ${
-                    i === heroIndex
-                      ? "w-8 h-2.5 bg-[#FF7006] shadow-sm"
-                      : "w-2.5 h-2.5 bg-white/40 hover:bg-white/70"
-                  }`}
-                  aria-label={`Ir al slide ${i + 1}`}
-                />
-              ))}
+                  onClick={prevHero}
+                  className="w-8 h-8 rounded-full bg-black/45 backdrop-blur-md text-white flex items-center justify-center border border-white/20 active:scale-95"
+                  aria-label="Anterior slide"
+                >
+                  <ChevronLeft size={16} />
+                </button>
+                <button
+                  onClick={nextHero}
+                  className="w-8 h-8 rounded-full bg-black/45 backdrop-blur-md text-white flex items-center justify-center border border-white/20 active:scale-95"
+                  aria-label="Siguiente slide"
+                >
+                  <ChevronRight size={16} />
+                </button>
+              </div>
             </div>
           </div>
         </div>
@@ -405,7 +423,7 @@ export function StoreHome() {
             <button
               onClick={() => scrollFlash("left")}
               aria-label="Desplazar ofertas a la izquierda"
-              className="absolute -left-3 sm:-left-5 top-1/2 -translate-y-1/2 z-20 w-10 h-10 sm:w-11 sm:h-11 rounded-full bg-[#8E8E93]/85 hover:bg-[#636366] text-white flex items-center justify-center shadow-lg transition-all duration-200 hover:scale-110 active:scale-95 focus:outline-none"
+              className="hidden sm:flex absolute -left-3 sm:-left-5 top-1/2 -translate-y-1/2 z-20 w-10 h-10 sm:w-11 sm:h-11 rounded-full bg-[#8E8E93]/85 hover:bg-[#636366] text-white items-center justify-center shadow-lg transition-all duration-200 hover:scale-110 active:scale-95 focus:outline-none"
             >
               <ChevronLeft size={22} className="stroke-[2.5] -ml-0.5" />
             </button>
@@ -449,7 +467,7 @@ export function StoreHome() {
             <button
               onClick={() => scrollFlash("right")}
               aria-label="Desplazar ofertas a la derecha"
-              className="absolute -right-3 sm:-right-5 top-1/2 -translate-y-1/2 z-20 w-10 h-10 sm:w-11 sm:h-11 rounded-full bg-[#8E8E93]/85 hover:bg-[#636366] text-white flex items-center justify-center shadow-lg transition-all duration-200 hover:scale-110 active:scale-95 focus:outline-none"
+              className="hidden sm:flex absolute -right-3 sm:-right-5 top-1/2 -translate-y-1/2 z-20 w-10 h-10 sm:w-11 sm:h-11 rounded-full bg-[#8E8E93]/85 hover:bg-[#636366] text-white items-center justify-center shadow-lg transition-all duration-200 hover:scale-110 active:scale-95 focus:outline-none"
             >
               <ChevronRight size={22} className="stroke-[2.5] -mr-0.5" />
             </button>
