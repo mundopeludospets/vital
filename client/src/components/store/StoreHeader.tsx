@@ -1,19 +1,18 @@
 import React, { useState, useEffect } from "react";
-import { Link, useLocation } from "wouter";
+import { Link } from "wouter";
 import { motion, useScroll, useTransform } from "framer-motion";
-import { Search, ShoppingBag, Heart, Menu, Phone, Sparkles } from "lucide-react";
+import { ShoppingBag, Heart, Menu, Phone } from "lucide-react";
 import { useCart } from "@/contexts/CartContext";
 import { useFavorites } from "@/contexts/FavoritesContext";
 import { trpc } from "@/lib/trpc";
 import { UtilityBar } from "./UtilityBar";
 import { MegaMenu } from "./MegaMenu";
 import { MobileNav } from "./MobileNav";
+import { StoreSearchBar } from "./StoreSearchBar";
 
 export function StoreHeader() {
-  const [, setLocation] = useLocation();
   const { totalItems, openDrawer } = useCart();
   const { totalFavorites } = useFavorites();
-  const [searchQuery, setSearchQuery] = useState("");
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [cartAnimate, setCartAnimate] = useState(false);
 
@@ -41,13 +40,6 @@ export function StoreHeader() {
       return () => clearTimeout(timer);
     }
   }, [totalItems]);
-
-  const handleSearchSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (searchQuery.trim()) {
-      setLocation(`/catalogo?q=${encodeURIComponent(searchQuery.trim())}`);
-    }
-  };
 
   return (
     <header className="sticky top-0 z-40 bg-white font-['Manrope']">
@@ -83,27 +75,9 @@ export function StoreHeader() {
             </Link>
           </div>
 
-          {/* Barra de búsqueda central prominente */}
+          {/* Barra de búsqueda central prominente con autocompletado */}
           <div className="hidden md:flex flex-1 max-w-xl mx-auto">
-            <form onSubmit={handleSearchSubmit} className="relative w-full">
-              <input
-                type="text"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Buscar proteínas, citrato de magnesio, ashwagandha, colágeno..."
-                className="w-full bg-[#F5F9F6] hover:bg-white text-sm text-[#031B03] placeholder-[#031B03]/50 pl-11 pr-24 py-2.5 rounded-full border border-[#004B24]/20 focus:border-[#004B24] focus:ring-2 focus:ring-[#004B24]/20 focus:bg-white transition-all outline-none"
-              />
-              <Search
-                size={18}
-                className="absolute left-4 top-1/2 -translate-y-1/2 text-[#108A11]"
-              />
-              <button
-                type="submit"
-                className="absolute right-1.5 top-1/2 -translate-y-1/2 bg-[#004B24] hover:bg-[#031B03] text-white text-xs font-bold px-4 py-1.5 rounded-full transition-colors"
-              >
-                Buscar
-              </button>
-            </form>
+            <StoreSearchBar variant="desktop" />
           </div>
 
           {/* Iconos de acción a la derecha */}
@@ -161,22 +135,7 @@ export function StoreHeader() {
 
         {/* Barra de búsqueda en mobile (debajo del logo) */}
         <div className="md:hidden px-4 pt-2.5">
-          <form onSubmit={handleSearchSubmit} className="relative w-full">
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Buscar suplementos..."
-              className="w-full bg-[#F5F9F6] text-xs text-[#031B03] placeholder-[#031B03]/50 pl-10 pr-20 py-2 rounded-full border border-[#004B24]/20 outline-none focus:bg-white"
-            />
-            <Search size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[#108A11]" />
-            <button
-              type="submit"
-              className="absolute right-1 top-1/2 -translate-y-1/2 bg-[#004B24] text-white text-[11px] font-bold px-3 py-1 rounded-full"
-            >
-              Buscar
-            </button>
-          </form>
+          <StoreSearchBar variant="mobile" />
         </div>
       </motion.div>
 

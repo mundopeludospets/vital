@@ -1,5 +1,5 @@
 import React, { useState, useMemo } from "react";
-import { useRoute, useLocation, Link } from "wouter";
+import { useRoute, useLocation, useSearch, Link } from "wouter";
 import { motion } from "framer-motion";
 import { Filter, SlidersHorizontal, Tag, Sparkles, X, ChevronRight, Check } from "lucide-react";
 import { StoreLayout } from "@/components/store/StoreLayout";
@@ -20,8 +20,9 @@ export function StoreCatalog() {
   const [, setLocation] = useLocation();
   const { favoriteIds } = useFavorites();
 
-  // Obtener query params de la URL actual
-  const searchParams = new URLSearchParams(window.location.search);
+  const searchString = useSearch();
+  // Obtener query params de la URL actual de forma reactiva
+  const searchParams = new URLSearchParams(searchString);
   const searchQ = searchParams.get("q") || "";
   const subParam = searchParams.get("sub") || "";
   const tagParam = searchParams.get("tag") || "";

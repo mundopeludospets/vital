@@ -14,6 +14,7 @@ import {
 } from "../db";
 import * as schema from "../../drizzle/schema";
 import { eq, desc, and } from "drizzle-orm";
+import { scoreProductSearchMatch } from "../../shared/search";
 
 const CATEGORIES_META = [
   {
@@ -154,13 +155,15 @@ export const storeRouter = router({
       }
 
       if (input.search) {
-        const term = input.search.toLowerCase();
-        filtered = filtered.filter(
-          p =>
-            p.name.toLowerCase().includes(term) ||
-            (p.description && p.description.toLowerCase().includes(term)) ||
-            (p.storefrontCategory && p.storefrontCategory.toLowerCase().includes(term))
-        );
+        const searchTerm = input.search;
+        filtered = filtered
+          .map((p) => ({
+            product: p,
+            score: scoreProductSearchMatch(p, searchTerm),
+          }))
+          .filter((entry) => entry.score > 0)
+          .sort((a, b) => b.score - a.score)
+          .map((entry) => entry.product);
       }
 
       if (input.onlyDiscounted) {
