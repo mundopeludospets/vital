@@ -62,23 +62,23 @@ export function ProductCard({ product }: ProductCardProps) {
     >
       <div>
         {/* Contenedor de la Imagen con tinte suave y degradé */}
-        <div className="relative aspect-square w-full bg-gradient-to-b from-[#EAF6EE] to-[#F5F9F6] overflow-hidden p-5 flex items-center justify-center">
+        <div className="relative aspect-square w-full bg-gradient-to-b from-[#EAF6EE] to-[#F5F9F6] overflow-hidden p-3 sm:p-5 flex items-center justify-center">
           {/* Badges superiores (Descuento, Nuevo y Destacado) */}
-          <div className="absolute top-3 left-3 flex flex-col gap-1.5 z-10">
+          <div className="absolute top-2 left-2 sm:top-3 sm:left-3 flex flex-col items-start gap-1 max-w-[calc(100%-3rem)] z-10 pointer-events-none">
             {hasDiscount && (
-              <span className="bg-[#FF7006] text-white text-[10px] uppercase font-extrabold px-2.5 py-0.5 rounded-full shadow-xs tracking-wider">
+              <span className="bg-[#FF7006] text-white text-[9px] sm:text-[10px] uppercase font-extrabold px-2 sm:px-2.5 py-0.5 rounded-full shadow-xs tracking-wider whitespace-nowrap">
                 -{discountPercent}% OFF
               </span>
             )}
             {tagList.includes("nuevo") && (
-              <span className="bg-[#108A11] text-white text-[10px] uppercase font-extrabold px-2.5 py-0.5 rounded-full shadow-xs flex items-center gap-1 tracking-wider">
-                <Sparkles size={11} className="text-white" />
+              <span className="bg-[#108A11] text-white text-[9px] sm:text-[10px] uppercase font-extrabold px-2 sm:px-2.5 py-0.5 rounded-full shadow-xs inline-flex items-center gap-1 tracking-wider whitespace-nowrap">
+                <Sparkles size={10} className="text-white shrink-0" />
                 Nuevo
               </span>
             )}
             {product.isFeatured === 1 && !hasDiscount && !tagList.includes("nuevo") && (
-              <span className="bg-[#004B24] text-white text-[10px] uppercase font-extrabold px-2.5 py-0.5 rounded-full shadow-xs flex items-center gap-1">
-                <Sparkles size={11} className="text-[#108A11]" />
+              <span className="bg-[#004B24] text-white text-[9px] sm:text-[10px] uppercase font-extrabold px-2 sm:px-2.5 py-0.5 rounded-full shadow-xs inline-flex items-center gap-1 whitespace-nowrap">
+                <Sparkles size={10} className="text-[#108A11] shrink-0" />
                 Top Ventas
               </span>
             )}
@@ -91,11 +91,11 @@ export function ProductCard({ product }: ProductCardProps) {
               e.stopPropagation();
               toggleFavorite(product.id, product.name);
             }}
-            className="absolute top-3 right-3 p-2 rounded-full bg-white/90 backdrop-blur-xs text-[#031B03]/70 hover:text-[#FF7006] hover:bg-white shadow-xs transition-transform active:scale-85 z-10"
+            className="absolute top-2 right-2 sm:top-3 sm:right-3 p-1.5 sm:p-2 rounded-full bg-white/90 backdrop-blur-xs text-[#031B03]/70 hover:text-[#FF7006] hover:bg-white shadow-xs transition-transform active:scale-85 z-10"
             aria-label={favorite ? "Quitar de favoritos" : "Guardar en favoritos"}
           >
             <Heart
-              size={16}
+              size={15}
               className={favorite ? "text-[#FF7006] fill-[#FF7006]" : "transition-colors"}
             />
           </button>
@@ -123,17 +123,17 @@ export function ProductCard({ product }: ProductCardProps) {
         </div>
 
         {/* Información del producto */}
-        <div className="p-4 space-y-2.5">
+        <div className="p-3 sm:p-4 space-y-1.5 sm:space-y-2.5">
           {/* Rating y Tag de Formulación */}
-          <div className="flex items-center justify-between gap-1 text-[11px]">
-            <div className="flex items-center gap-1 font-extrabold text-[#031B03]">
-              <Star size={13} className="text-[#FF7006] fill-[#FF7006]" />
+          <div className="flex items-center justify-between gap-1.5 text-[11px]">
+            <div className="flex items-center gap-1 font-extrabold text-[#031B03] shrink-0">
+              <Star size={12} className="text-[#FF7006] fill-[#FF7006]" />
               <span>{ratingScore}</span>
               <span className="text-[#031B03]/45 font-medium">({reviewCount})</span>
             </div>
 
             {tagList.length > 0 && (
-              <span className="text-[10px] font-extrabold text-[#004B24] bg-[#EAF6EE] px-2 py-0.5 rounded-full">
+              <span className="text-[10px] font-extrabold text-[#004B24] bg-[#EAF6EE] px-2 py-0.5 rounded-full truncate max-w-[95px] sm:max-w-[120px]">
                 {tagList[0].replace(/_/g, " ")}
               </span>
             )}
@@ -141,14 +141,14 @@ export function ProductCard({ product }: ProductCardProps) {
 
           {/* Nombre del producto */}
           <Link href={`/producto/${product.id}`}>
-            <h3 className="font-extrabold text-sm text-[#031B03] group-hover:text-[#004B24] transition-colors line-clamp-2 leading-snug">
+            <h3 className="font-extrabold text-[13px] sm:text-sm text-[#031B03] group-hover:text-[#004B24] transition-colors line-clamp-2 leading-snug min-h-[2.25rem] sm:min-h-[2.5rem]">
               {product.name}
             </h3>
           </Link>
 
           {/* Presentación & Dosificación */}
           <div className="flex items-center gap-1.5 text-[11px] text-[#031B03]/65 font-medium">
-            <span className="w-1.5 h-1.5 rounded-full bg-[#108A11]" />
+            <span className="w-1.5 h-1.5 rounded-full bg-[#108A11] shrink-0" />
             <span className="truncate">
               {product.presentationUnit || product.unit || "Presentación estándar"}
             </span>
@@ -157,13 +157,13 @@ export function ProductCard({ product }: ProductCardProps) {
       </div>
 
       {/* Footer de la tarjeta con Precios y Botón "Agregar" */}
-      <div className="p-4 pt-0">
-        <div className="flex items-baseline gap-2 mb-3">
-          <span className="font-extrabold text-lg text-[#004B24]">
+      <div className="p-3 sm:p-4 pt-0">
+        <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 mb-2.5 sm:mb-3">
+          <span className="font-extrabold text-base sm:text-lg text-[#004B24]">
             {formatCurrency(currentPrice)}
           </span>
           {hasDiscount && (
-            <span className="text-xs text-[#031B03]/50 line-through">
+            <span className="text-[11px] sm:text-xs text-[#031B03]/50 line-through">
               {formatCurrency(product.salePrice)}
             </span>
           )}
@@ -173,7 +173,7 @@ export function ProductCard({ product }: ProductCardProps) {
         <motion.button
           whileTap={{ scale: 0.95 }}
           onClick={handleAddToCart}
-          className={`w-full flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl text-xs font-extrabold transition-all duration-200 border shadow-xs ${
+          className={`w-full flex items-center justify-center gap-2 py-2 sm:py-2.5 px-3 sm:px-4 rounded-xl text-xs font-extrabold transition-all duration-200 border shadow-xs ${
             justAdded
               ? "bg-[#004B24] text-white border-[#004B24]"
               : "bg-[#EAF6EE] text-[#004B24] hover:bg-[#FF7006] hover:text-white border-[#004B24]/15 hover:border-[#FF7006]"

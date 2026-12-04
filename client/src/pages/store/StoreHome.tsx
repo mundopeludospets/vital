@@ -148,8 +148,11 @@ export function StoreHome() {
   const [heroIndex, setHeroIndex] = useState(0);
   const [isPaused, setIsPaused] = useState(false);
 
-  // Featured products slider
-  const [featSlide, setFeatSlide] = useState(0);
+  // Featured products carousel scroll state
+  const featScrollRef = useRef<HTMLDivElement>(null);
+  const [featActiveDot, setFeatActiveDot] = useState(0);
+  const [canFeatPrev, setCanFeatPrev] = useState(false);
+  const [canFeatNext, setCanFeatNext] = useState(false);
 
   // Countdown
   const { hh, mm, ss } = useCountdown(5);
@@ -202,10 +205,42 @@ export function StoreHome() {
   const nextHero = () => setHeroIndex((prev) => (prev + 1) % HERO_SLIDES.length);
 
   // ─ Featured carousel navigation ─────────────────────────────────────
-  const CARDS_VISIBLE = 4;
-  const maxFeatSlide = Math.max(0, featuredProducts.length - CARDS_VISIBLE);
-  const prevFeat = () => setFeatSlide((s) => Math.max(0, s - 1));
-  const nextFeat = () => setFeatSlide((s) => Math.min(maxFeatSlide, s + 1));
+  const updateFeatScrollState = () => {
+    const el = featScrollRef.current;
+    if (!el) return;
+    const maxScroll = Math.max(0, el.scrollWidth - el.clientWidth);
+    setCanFeatPrev(el.scrollLeft > 8);
+    setCanFeatNext(el.scrollLeft < maxScroll - 8);
+
+    if (featuredProducts.length > 0 && maxScroll > 0) {
+      const ratio = el.scrollLeft / maxScroll;
+      setFeatActiveDot(Math.round(ratio * Math.max(0, featuredProducts.length - 1)));
+    } else {
+      setFeatActiveDot(0);
+    }
+  };
+
+  useEffect(() => {
+    updateFeatScrollState();
+    window.addEventListener("resize", updateFeatScrollState);
+    return () => window.removeEventListener("resize", updateFeatScrollState);
+  }, [featuredProducts.length]);
+
+  const scrollFeaturedBy = (direction: "left" | "right") => {
+    const el = featScrollRef.current;
+    if (!el) return;
+    const step = Math.max(240, Math.round(el.clientWidth * 0.72));
+    el.scrollBy({ left: direction === "left" ? -step : step, behavior: "smooth" });
+  };
+
+  const scrollFeaturedToIndex = (idx: number) => {
+    const el = featScrollRef.current;
+    if (!el) return;
+    const card = el.children[idx] as HTMLElement | undefined;
+    if (card) {
+      el.scrollTo({ left: card.offsetLeft, behavior: "smooth" });
+    }
+  };
 
   const slide = HERO_SLIDES[heroIndex];
 
@@ -432,20 +467,20 @@ export function StoreHome() {
             {loadingDiscounted ? (
               <div
                 ref={flashScrollRef}
-                className="flex gap-4 overflow-x-auto pb-4 scrollbar-none snap-x scroll-smooth"
+                className="flex gap-4 overflow-x-auto pb-4 scrollbar-none snap-x snap-mandatory scroll-smooth"
               >
                 {[1, 2, 3, 4, 5].map((n) => (
-                  <div key={n} className="flex-shrink-0 w-44 sm:w-52 h-80 rounded-2xl bg-[#F5F9F6] animate-pulse" />
+                  <div key={n} className="flex-shrink-0 w-[64vw] min-w-[216px] max-w-[248px] sm:w-56 h-80 rounded-2xl bg-[#F5F9F6] animate-pulse" />
                 ))}
               </div>
             ) : discountedProducts.length === 0 ? (
               /* Si no hay productos con descuento, muestra los destacados */
               <div
                 ref={flashScrollRef}
-                className="flex gap-4 overflow-x-auto pb-4 scrollbar-none snap-x scroll-smooth"
+                className="flex gap-4 overflow-x-auto pb-4 scrollbar-none snap-x snap-mandatory scroll-smooth"
               >
                 {featuredProducts.slice(0, 8).map((prod) => (
-                  <div key={prod.id} className="snap-start flex-shrink-0 w-44 sm:w-52">
+                  <div key={prod.id} className="snap-start flex-shrink-0 w-[64vw] min-w-[216px] max-w-[248px] sm:w-56">
                     <ProductCard product={prod as any} />
                   </div>
                 ))}
@@ -453,10 +488,10 @@ export function StoreHome() {
             ) : (
               <div
                 ref={flashScrollRef}
-                className="flex gap-4 overflow-x-auto pb-4 scrollbar-none snap-x scroll-smooth"
+                className="flex gap-4 overflow-x-auto pb-4 scrollbar-none snap-x snap-mandatory scroll-smooth"
               >
                 {discountedProducts.map((prod) => (
-                  <div key={prod.id} className="snap-start flex-shrink-0 w-44 sm:w-52">
+                  <div key={prod.id} className="snap-start flex-shrink-0 w-[64vw] min-w-[216px] max-w-[248px] sm:w-56">
                     <ProductCard product={prod as any} />
                   </div>
                 ))}
@@ -519,72 +554,80 @@ export function StoreHome() {
       </section>
 
       {/* ================================================================ */}
-      {/* 5. LOS MÁS ELEGIDOS — carrusel navegable                         */}
+      {/* 5. LOS MÁS ELEGIDOS — carrusel táctil y navegable               */}
       {/* ================================================================ */}
       <section className="py-10 bg-white border-t border-[#004B24]/10">
         <div className="max-w-7xl mx-auto px-4">
-          <div className="flex items-center justify-between mb-6">
+          <div className="flex items-center justify-between mb-5 sm:mb-6 gap-3">
             <div>
               <div className="flex items-center gap-1.5 text-[11px] font-extrabold text-[#108A11] uppercase tracking-wider mb-1">
                 <Sparkles size={13} />
                 Favoritos de Bolivia
               </div>
-              <h2 className="text-xl font-extrabold text-[#031B03]">Los Más Elegidos</h2>
+              <h2 className="text-xl sm:text-2xl font-extrabold text-[#031B03]">Los Más Elegidos</h2>
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2 shrink-0">
               <button
-                onClick={prevFeat}
-                disabled={featSlide === 0}
-                className="w-8 h-8 rounded-full border border-[#004B24]/20 flex items-center justify-center text-[#004B24] disabled:opacity-30 hover:bg-[#EAF6EE] transition-colors"
+                type="button"
+                onClick={() => scrollFeaturedBy("left")}
+                disabled={!canFeatPrev}
+                aria-label="Ver destacados anteriores"
+                className="w-9 h-9 rounded-full border border-[#004B24]/20 flex items-center justify-center text-[#004B24] disabled:opacity-30 hover:bg-[#EAF6EE] transition-colors"
               >
-                <ChevronLeft size={16} />
+                <ChevronLeft size={17} />
               </button>
               <button
-                onClick={nextFeat}
-                disabled={featSlide >= maxFeatSlide}
-                className="w-8 h-8 rounded-full border border-[#004B24]/20 flex items-center justify-center text-[#004B24] disabled:opacity-30 hover:bg-[#EAF6EE] transition-colors"
+                type="button"
+                onClick={() => scrollFeaturedBy("right")}
+                disabled={!canFeatNext}
+                aria-label="Ver siguientes destacados"
+                className="w-9 h-9 rounded-full border border-[#004B24]/20 flex items-center justify-center text-[#004B24] disabled:opacity-30 hover:bg-[#EAF6EE] transition-colors"
               >
-                <ChevronRight size={16} />
+                <ChevronRight size={17} />
               </button>
             </div>
           </div>
 
-          {/* Carrusel controlado */}
-          <div className="overflow-hidden">
-            {loadingFeatured ? (
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
-                {[1, 2, 3, 4].map((n) => (
-                  <div key={n} className="h-72 rounded-2xl bg-white animate-pulse" />
-                ))}
-              </div>
-            ) : (
-              <motion.div
-                className="flex gap-4"
-                animate={{ x: `calc(-${featSlide * 100}% / ${CARDS_VISIBLE})` }}
-                transition={{ type: "spring", stiffness: 300, damping: 30 }}
-                style={{ width: `${(featuredProducts.length / CARDS_VISIBLE) * 100}%` }}
-              >
-                {featuredProducts.map((prod) => (
-                  <div
-                    key={prod.id}
-                    className="flex-shrink-0"
-                    style={{ width: `${100 / featuredProducts.length}%` }}
-                  >
-                    <ProductCard product={prod as any} />
-                  </div>
-                ))}
-              </motion.div>
-            )}
-          </div>
-
-          {/* Mobile scroll hint dots */}
-          {featuredProducts.length > 0 && (
-            <div className="flex justify-center gap-1.5 mt-5">
-              {Array.from({ length: Math.min(5, featuredProducts.length) }).map((_, i) => (
+          {/* Carrusel horizontal con snap táctil en móvil y tarjetas amplias */}
+          {loadingFeatured ? (
+            <div className="flex gap-4 overflow-x-auto pb-2 scrollbar-none">
+              {[1, 2, 3, 4].map((n) => (
                 <div
-                  key={i}
-                  className={`rounded-full transition-all ${
-                    i === featSlide % 5 ? "w-5 h-1.5 bg-[#004B24]" : "w-1.5 h-1.5 bg-[#004B24]/25"
+                  key={n}
+                  className="flex-shrink-0 w-[68vw] min-w-[224px] max-w-[264px] sm:w-[240px] md:w-[calc((100%-2rem)/3)] lg:w-[calc((100%-3rem)/4)] h-80 rounded-2xl bg-[#F5F9F6] animate-pulse"
+                />
+              ))}
+            </div>
+          ) : (
+            <div
+              ref={featScrollRef}
+              onScroll={updateFeatScrollState}
+              className="flex gap-3.5 sm:gap-4 overflow-x-auto pb-2 scrollbar-none snap-x snap-mandatory scroll-smooth"
+            >
+              {featuredProducts.map((prod) => (
+                <div
+                  key={prod.id}
+                  className="snap-start flex-shrink-0 w-[68vw] min-w-[224px] max-w-[264px] sm:w-[240px] md:w-[calc((100%-2rem)/3)] lg:w-[calc((100%-3rem)/4)]"
+                >
+                  <ProductCard product={prod as any} />
+                </div>
+              ))}
+            </div>
+          )}
+
+          {/* Indicadores de deslizamiento */}
+          {featuredProducts.length > 1 && (canFeatPrev || canFeatNext) && (
+            <div className="flex justify-center gap-1.5 mt-4">
+              {featuredProducts.map((prod, i) => (
+                <button
+                  key={prod.id}
+                  type="button"
+                  onClick={() => scrollFeaturedToIndex(i)}
+                  aria-label={`Ir al producto destacado ${i + 1}`}
+                  className={`h-1.5 rounded-full transition-all ${
+                    i === featActiveDot
+                      ? "w-6 bg-[#004B24]"
+                      : "w-1.5 bg-[#004B24]/25 hover:bg-[#004B24]/45"
                   }`}
                 />
               ))}
