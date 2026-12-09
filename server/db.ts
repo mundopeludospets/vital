@@ -678,8 +678,8 @@ export async function createProduct(data: InsertProduct) {
         wholesaleDiscountType, wholesaleDiscountValue, unit, presentationQuantity, presentationUnit,
         presentationVolumeMl, presentationWeightGr, productionRole, storageLocation, supplierName,
         productionNotes, status, imageUrl, storefrontCategory, storefrontSubcategory, description,
-        nutritionalInfo, benefits, isFeatured, tags)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        nutritionalInfo, benefits, isFeatured, tags, symptoms, packItemsJson, inCatalog, isVisibleInInventory)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `;
     const params = [
       data.code,
@@ -691,9 +691,9 @@ export async function createProduct(data: InsertProduct) {
       data.discountPrice ?? 0,
       data.wholesaleDiscountType || "percentage",
       data.wholesaleDiscountValue ?? 0,
-      data.unit || "unidad",
+      String(data.unit || "unidad").slice(0, 20),
       data.presentationQuantity ?? 1,
-      data.presentationUnit || "unidad",
+      String(data.presentationUnit || "unidad").slice(0, 20),
       data.presentationVolumeMl ?? 0,
       data.presentationWeightGr ?? 0,
       data.productionRole || "none",
@@ -709,6 +709,10 @@ export async function createProduct(data: InsertProduct) {
       data.benefits || null,
       data.isFeatured ?? 0,
       data.tags || null,
+      (data as any).symptoms || null,
+      (data as any).packItemsJson || null,
+      data.inCatalog ?? 1,
+      data.isVisibleInInventory ?? 1,
     ];
 
     console.log("[DB] Creating product with raw SQL, params:", JSON.stringify(params));

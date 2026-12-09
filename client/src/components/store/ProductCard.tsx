@@ -1,14 +1,16 @@
 import React, { useState } from "react";
 import { Link } from "wouter";
 import { motion, AnimatePresence } from "framer-motion";
-import { Heart, ShoppingBag, Check, Sparkles, Star } from "lucide-react";
+import { Heart, ShoppingBag, Check, Sparkles, Star, ZoomIn } from "lucide-react";
 import { useCart } from "@/contexts/CartContext";
 import { useFavorites } from "@/contexts/FavoritesContext";
 import { DURATION_FAST, EASE_STANDARD } from "@/lib/animations";
 import { formatCurrency } from "@/lib/currency";
 import { getPrimaryProductImage, parseProductImages } from "@/lib/images";
+import { ImageLightbox } from "./ImageLightbox";
 
 interface ProductCardProps {
+  priority?: boolean;
   product: {
     id: number;
     name: string;
@@ -26,10 +28,11 @@ interface ProductCardProps {
   };
 }
 
-export function ProductCard({ product }: ProductCardProps) {
+export function ProductCard({ product, priority = false }: ProductCardProps) {
   const { addItem } = useCart();
   const { isFavorite, toggleFavorite } = useFavorites();
   const [justAdded, setJustAdded] = useState(false);
+  const [lightboxOpen, setLightboxOpen] = useState(false);
 
   const favorite = isFavorite(product.id);
   const hasDiscount = (product.discountPrice || 0) > 0 && product.discountPrice! < product.salePrice;
@@ -52,7 +55,7 @@ export function ProductCard({ product }: ProductCardProps) {
   };
 
   const images = parseProductImages(product.imageUrl);
-  const primaryImage = getPrimaryProductImage(product.imageUrl);
+  const primaryImage = getPrimaryProductImage(product.imageUrl, "/logo.png", 480);
 
   return (
     <motion.div
@@ -100,12 +103,23 @@ export function ProductCard({ product }: ProductCardProps) {
             />
           </button>
 
-          {/* Imagen de producto con escala suave y sombra sutil */}
-          <Link href={`/producto/${product.id}`} className="w-full h-full flex items-center justify-center relative">
+          {/* Imagen de producto: presionar abre vista en pantalla completa con zoom táctil */}
+          <button
+            type="button"
+            onClick={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              setLightboxOpen(true);
+            }}
+            aria-label={`Ampliar imagen de ${product.name}`}
+            className="w-full h-full flex items-center justify-center relative cursor-zoom-in focus-visible:outline-none"
+          >
             <img
               src={primaryImage}
               alt={product.name}
-              loading="lazy"
+              loading={priority ? "eager" : "lazy"}
+              decoding="async"
+              fetchPriority={priority ? "high" : "auto"}
               onError={(e) => {
                 const img = e.currentTarget;
                 if (img.dataset.fallbackApplied) return;
@@ -114,12 +128,18 @@ export function ProductCard({ product }: ProductCardProps) {
               }}
               className="max-h-full max-w-full object-contain mix-blend-multiply transition-transform duration-300 group-hover:scale-108 drop-shadow-xs"
             />
+            <span
+              className="absolute bottom-2 left-2 p-1.5 rounded-full bg-white/85 text-[#004B24] border border-[#004B24]/15 shadow-xs opacity-85 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity"
+              aria-hidden="true"
+            >
+              <ZoomIn size={13} />
+            </span>
             {images.length > 1 && (
               <span className="absolute bottom-2 right-2 text-[10px] font-bold bg-white/90 text-[#004B24] px-2 py-0.5 rounded-full border border-[#004B24]/15 shadow-xs">
                 1/{images.length}
               </span>
             )}
-          </Link>
+          </button>
         </div>
 
         {/* Información del producto */}
@@ -206,6 +226,16 @@ export function ProductCard({ product }: ProductCardProps) {
           </AnimatePresence>
         </motion.button>
       </div>
+
+      <ImageLightbox
+        isOpen={lightboxOpen}
+        images={images}
+        title={product.name}
+        productId={product.id}
+        priceCents={currentPrice}
+        onAddToCart={() => addItem(product)}
+        onClose={() => setLightboxOpen(false)}
+      />
     </motion.div>
   );
 }

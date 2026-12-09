@@ -135,13 +135,91 @@ async function startServer() {
 
   const server = createServer(app);
   const uploadsDir = path.resolve(process.cwd(), "uploads");
+  const uploadsCacheDir = path.join(uploadsDir, ".cache");
+  const ALLOWED_IMAGE_WIDTHS = [160, 320, 480, 900, 1600];
+
+  const resolveWidthBucket = (rawW: unknown): number | null => {
+    const parsed = Number(rawW);
+    if (!Number.isFinite(parsed) || parsed <= 0) return null;
+    for (const w of ALLOWED_IMAGE_WIDTHS) {
+      if (parsed <= w) return w;
+    }
+    return ALLOWED_IMAGE_WIDTHS[ALLOWED_IMAGE_WIDTHS.length - 1];
+  };
+
   // Configure body parser with bounded size limit
   app.use(express.json({ limit: "10mb" }));
   app.use(express.urlencoded({ limit: "10mb", extended: true }));
+
+  // Optimización automática bajo demanda (?w=160|320|480|900|1600 + WebP) con caché en disco
+  app.get("/uploads/:filename", async (req, res, next) => {
+    try {
+      const requestedWidth = resolveWidthBucket(req.query.w);
+      if (!requestedWidth || req.query.raw === "1") {
+        return next();
+      }
+
+      const safeName = path.basename(req.params.filename || "");
+      if (!safeName || safeName.startsWith(".")) {
+        return next();
+      }
+
+      const sourcePath = path.resolve(uploadsDir, safeName);
+      if (!sourcePath.startsWith(uploadsDir + path.sep)) {
+        return res.status(403).end();
+      }
+
+      const stat = await fs.stat(sourcePath).catch(() => null);
+      if (!stat || !stat.isFile()) {
+        return next();
+      }
+
+      const acceptsWebp = String(req.headers.accept || "").includes("image/webp");
+      const targetFormat = acceptsWebp ? "webp" : "jpeg";
+      const cacheName = `${safeName}-w${requestedWidth}.${targetFormat}`;
+      const cachePath = path.join(uploadsCacheDir, cacheName);
+
+      let servedFromCache = await fs.access(cachePath).then(() => true).catch(() => false);
+      if (!servedFromCache) {
+        const sharpMod = (await import("sharp")).default;
+        await fs.mkdir(uploadsCacheDir, { recursive: true });
+        const pipeline = sharpMod(sourcePath)
+          .rotate()
+          .resize({
+            width: requestedWidth,
+            height: requestedWidth,
+            fit: "inside",
+            withoutEnlargement: true,
+          });
+        if (targetFormat === "webp") {
+          await pipeline.webp({ quality: 82 }).toFile(cachePath);
+        } else {
+          await pipeline.jpeg({ quality: 82, mozjpeg: true }).toFile(cachePath);
+        }
+        servedFromCache = true;
+      }
+
+      if (servedFromCache) {
+        res.setHeader("Content-Type", targetFormat === "webp" ? "image/webp" : "image/jpeg");
+        res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
+        res.setHeader("Vary", "Accept");
+        res.setHeader("X-Content-Type-Options", "nosniff");
+        res.setHeader("Content-Security-Policy", "default-src 'none'");
+        return res.sendFile(cachePath);
+      }
+      return next();
+    } catch {
+      return next();
+    }
+  });
+
   app.use(
     "/uploads",
     express.static(uploadsDir, {
+      maxAge: "365d",
+      immutable: true,
       setHeaders: (res) => {
+        res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
         res.setHeader("X-Content-Type-Options", "nosniff");
         res.setHeader("Content-Security-Policy", "default-src 'none'");
       },
@@ -418,7 +496,24 @@ async function startServer() {
           return res.status(400).json({ error: "Archivo inválido: solo imágenes reales JPG, PNG o WebP" });
         }
 
-        const fileName = `product-${Date.now()}-${crypto.randomUUID().slice(0, 8)}.${verifiedExt}`;
+        // Optimizar imagen al subir para reducir peso (de ~2MB a ~120KB) manteniendo nitidez para zoom
+        let outputBuffer = req.file.buffer;
+        let outputExt: string = verifiedExt;
+        let outputMime = req.file.mimetype;
+        try {
+          const sharpMod = (await import("sharp")).default;
+          outputBuffer = await sharpMod(req.file.buffer)
+            .rotate()
+            .resize({ width: 1600, height: 1600, fit: "inside", withoutEnlargement: true })
+            .webp({ quality: 84 })
+            .toBuffer();
+          outputExt = "webp";
+          outputMime = "image/webp";
+        } catch (optErr) {
+          console.warn("Image upload optimization fallback:", optErr);
+        }
+
+        const fileName = `product-${Date.now()}-${crypto.randomUUID().slice(0, 8)}.${outputExt}`;
 
         let url: string;
 
@@ -426,13 +521,13 @@ async function startServer() {
           const { storagePut } = await import("../storage");
           const uploaded = await storagePut(
             fileName,
-            req.file.buffer,
-            req.file.mimetype
+            outputBuffer,
+            outputMime
           );
           url = uploaded.url;
         } catch (error) {
           console.warn("Falling back to local upload storage:", error);
-          url = await saveUploadedFileLocally(fileName, req.file.buffer);
+          url = await saveUploadedFileLocally(fileName, outputBuffer);
         }
 
         res.json({ url, success: true });

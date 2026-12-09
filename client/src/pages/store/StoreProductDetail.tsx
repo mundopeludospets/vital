@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import { useRoute, Link } from "wouter";
 import { motion } from "framer-motion";
 import {
@@ -18,15 +18,17 @@ import {
   Star,
   Package,
   Stethoscope,
+  ZoomIn,
 } from "lucide-react";
 import { StoreLayout } from "@/components/store/StoreLayout";
 import { LeafIcon } from "@/components/store/LeafIcon";
 import { ProductCard } from "@/components/store/ProductCard";
+import { ImageLightbox } from "@/components/store/ImageLightbox";
 import { trpc } from "@/lib/trpc";
 import { useCart } from "@/contexts/CartContext";
 import { useFavorites } from "@/contexts/FavoritesContext";
 import { formatStoreCurrency } from "@/lib/currency";
-import { getPrimaryProductImage } from "@/lib/images";
+import { getPrimaryProductImage, optimizeImageUrl } from "@/lib/images";
 import { HEALTH_SYMPTOMS } from "@shared/recommendations";
 
 export function StoreProductDetail() {
@@ -38,6 +40,13 @@ export function StoreProductDetail() {
   const [quantity, setQuantity] = useState(1);
   const [activeTab, setActiveTab] = useState<"description" | "nutrition" | "benefits">("description");
   const [selectedImage, setSelectedImage] = useState<string | null>(null);
+  const [lightboxOpen, setLightboxOpen] = useState(false);
+
+  useEffect(() => {
+    setSelectedImage(null);
+    setQuantity(1);
+    setLightboxOpen(false);
+  }, [productId]);
 
   const { data: product, isLoading, error } = trpc.store.getProductById.useQuery(
     { id: productId },
@@ -162,21 +171,30 @@ export function StoreProductDetail() {
                     <Heart size={20} className={favorite ? "text-[#FF7006] fill-[#FF7006]" : ""} />
                   </button>
 
-                  {/* Imagen principal con zoom suave al hover */}
-                  <motion.div
+                  {/* Imagen principal con zoom suave y clic/toque para pantalla completa */}
+                  <motion.button
+                    type="button"
                     key={mainImage}
                     initial={{ opacity: 0.7, scale: 0.98 }}
                     animate={{ opacity: 1, scale: 1 }}
-                    whileHover={{ scale: 1.05 }}
+                    whileHover={{ scale: 1.03 }}
                     transition={{ duration: 0.25 }}
-                    className="w-full h-full flex items-center justify-center"
+                    onClick={() => setLightboxOpen(true)}
+                    aria-label={`Ampliar imagen de ${product.name}`}
+                    className="w-full h-full flex items-center justify-center cursor-zoom-in relative focus-visible:outline-none"
                   >
                     <img
-                      src={mainImage}
+                      src={optimizeImageUrl(mainImage, 900)}
                       alt={product.name}
+                      decoding="async"
+                      fetchPriority="high"
                       className="max-h-full max-w-full object-contain mix-blend-multiply drop-shadow-md"
                     />
-                  </motion.div>
+                    <span className="absolute bottom-2 right-2 inline-flex items-center gap-1 text-[11px] font-bold bg-white/90 text-[#004B24] px-2.5 py-1 rounded-full border border-[#004B24]/15 shadow-xs">
+                      <ZoomIn size={13} />
+                      <span>Toca para ampliar</span>
+                    </span>
+                  </motion.button>
                 </div>
 
                 {/* Galería de miniaturas (si tiene más de 1 imagen) */}
@@ -196,8 +214,10 @@ export function StoreProductDetail() {
                           }`}
                         >
                           <img
-                            src={imgUrl}
+                            src={optimizeImageUrl(imgUrl, 160)}
                             alt={`${product.name} vista ${idx + 1}`}
+                            loading="lazy"
+                            decoding="async"
                             className="max-h-full max-w-full object-contain mix-blend-multiply"
                           />
                           <span className="absolute bottom-1 right-1 text-[9px] font-extrabold bg-white/90 text-[#004B24] px-1 rounded shadow-xs">
@@ -526,6 +546,16 @@ export function StoreProductDetail() {
           )}
         </div>
       </div>
+
+      <ImageLightbox
+        isOpen={lightboxOpen}
+        images={imageList}
+        initialIndex={Math.max(0, imageList.indexOf(mainImage))}
+        title={product.name}
+        priceCents={currentPrice}
+        onAddToCart={() => addItem(product, quantity)}
+        onClose={() => setLightboxOpen(false)}
+      />
     </StoreLayout>
   );
 }

@@ -248,8 +248,8 @@ export function StoreCatalog() {
             </div>
           ) : (
             <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-6">
-              {displayedProducts.map((prod) => (
-                <ProductCard key={prod.id} product={prod as any} />
+              {displayedProducts.map((prod, idx) => (
+                <ProductCard key={prod.id} product={prod as any} priority={idx < 4} />
               ))}
             </div>
           )}

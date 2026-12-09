@@ -154,8 +154,10 @@ export function MegaMenu() {
                               </div>
                               <div className="aspect-video w-full rounded-lg overflow-hidden bg-white mb-3 shadow-sm border border-[#004B24]/10">
                                 <img
-                                  src={getPrimaryProductImage(menuData.featured.imageUrl)}
+                                  src={getPrimaryProductImage(menuData.featured.imageUrl, "/logo.png", 480)}
                                   alt={menuData.featured.name}
+                                  loading="lazy"
+                                  decoding="async"
                                   className="w-full h-full object-cover hover:scale-105 transition-transform duration-300"
                                 />
                               </div>

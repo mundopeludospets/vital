@@ -353,8 +353,10 @@ export function StoreSearchBar({
                     >
                       <div className="w-11 h-11 rounded-xl bg-[#F5F9F6] border border-[#004B24]/10 overflow-hidden shrink-0 flex items-center justify-center p-1">
                         <img
-                          src={getPrimaryProductImage(product.imageUrl)}
+                          src={getPrimaryProductImage(product.imageUrl, "/logo.png", 160)}
                           alt={product.name}
+                          loading="lazy"
+                          decoding="async"
                           className="w-full h-full object-contain"
                         />
                       </div>

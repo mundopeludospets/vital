@@ -5,45 +5,56 @@ import { Route, Switch, Link, useLocation } from "wouter";
 import { Button } from "@/components/ui/button";
 import ErrorBoundary from "./components/ErrorBoundary";
 import { ThemeProvider } from "./contexts/ThemeContext";
-import AppHeader from "./components/AppHeader";
 import { useAuth } from "@/_core/hooks/useAuth";
 import Login from "@/pages/Login";
 import Register from "@/pages/Register";
-import Home from "@/pages/Home";
-import Dashboard from "@/pages/Dashboard";
-import Branches from "@/pages/Branches";
-import Orders from "@/pages/Orders";
-import Inventory from "@/pages/Inventory";
-import Tracking from "@/pages/Tracking";
-import OrderDetail from "@/pages/OrderDetail";
-import CreateOrder from "@/pages/CreateOrder";
-import EditOrder from "@/pages/EditOrder";
-import DeliveryPersons from "@/pages/DeliveryPersons";
-import Suppliers from "@/pages/Suppliers";
-import Purchases from "@/pages/Purchases";
-import Finance from "@/pages/Finance";
-import Products from "@/pages/Products";
-import Catalog from "@/pages/Catalog";
-import RepartidorFinance from "@/pages/RepartidorFinance";
-import DeliveryLoad from "@/pages/DeliveryLoad";
-import Sales from "@/pages/Sales";
-import Customers from "@/pages/Customers";
-import Reports from "@/pages/Reports";
-import Expenses from "@/pages/Expenses";
-import BusinessAnalysis from "@/pages/BusinessAnalysis";
-import ProductionModule from "@/pages/production/ProductionModule";
-import AccountsReceivable from "@/pages/AccountsReceivable";
-import AccountsPayable from "@/pages/AccountsPayable";
-import GlobalCommandMenu from "@/components/GlobalCommandMenu";
-import { useEffect } from "react";
+import { lazy, Suspense } from "react";
 import { BranchProvider } from "./contexts/BranchContext";
 import { CartProvider } from "./contexts/CartContext";
 import { FavoritesProvider } from "./contexts/FavoritesContext";
 import { StoreHome } from "./pages/store/StoreHome";
 import { StoreCatalog } from "./pages/store/StoreCatalog";
 import { StoreProductDetail } from "./pages/store/StoreProductDetail";
-import { StoreSettings } from "./pages/store/StoreSettings";
-import BackupRestore from "@/pages/BackupRestore";
+
+const AppHeader = lazy(() => import("./components/AppHeader"));
+const GlobalCommandMenu = lazy(() => import("@/components/GlobalCommandMenu"));
+const Home = lazy(() => import("@/pages/Home"));
+const Dashboard = lazy(() => import("@/pages/Dashboard"));
+const Branches = lazy(() => import("@/pages/Branches"));
+const Orders = lazy(() => import("@/pages/Orders"));
+const Inventory = lazy(() => import("@/pages/Inventory"));
+const Tracking = lazy(() => import("@/pages/Tracking"));
+const OrderDetail = lazy(() => import("@/pages/OrderDetail"));
+const CreateOrder = lazy(() => import("@/pages/CreateOrder"));
+const EditOrder = lazy(() => import("@/pages/EditOrder"));
+const DeliveryPersons = lazy(() => import("@/pages/DeliveryPersons"));
+const Suppliers = lazy(() => import("@/pages/Suppliers"));
+const Purchases = lazy(() => import("@/pages/Purchases"));
+const Finance = lazy(() => import("@/pages/Finance"));
+const Products = lazy(() => import("@/pages/Products"));
+const Catalog = lazy(() => import("@/pages/Catalog"));
+const RepartidorFinance = lazy(() => import("@/pages/RepartidorFinance"));
+const DeliveryLoad = lazy(() => import("@/pages/DeliveryLoad"));
+const Sales = lazy(() => import("@/pages/Sales"));
+const Customers = lazy(() => import("@/pages/Customers"));
+const Reports = lazy(() => import("@/pages/Reports"));
+const Expenses = lazy(() => import("@/pages/Expenses"));
+const BusinessAnalysis = lazy(() => import("@/pages/BusinessAnalysis"));
+const ProductionModule = lazy(() => import("@/pages/production/ProductionModule"));
+const AccountsReceivable = lazy(() => import("@/pages/AccountsReceivable"));
+const AccountsPayable = lazy(() => import("@/pages/AccountsPayable"));
+const BackupRestore = lazy(() => import("@/pages/BackupRestore"));
+const StoreSettings = lazy(() =>
+  import("./pages/store/StoreSettings").then((m) => ({ default: m.StoreSettings }))
+);
+
+function RouteLoadingFallback() {
+  return (
+    <div className="flex items-center justify-center min-h-[60vh]">
+      <div className="w-8 h-8 border-4 border-[#004B24]/20 border-t-[#004B24] rounded-full animate-spin" />
+    </div>
+  );
+}
 
 function ProtectedRoute({
   component: Component,
@@ -136,9 +147,13 @@ function Router() {
 
   return (
     <>
-      {showTopHeader ? <AppHeader /> : null}
+      <Suspense fallback={null}>
+        <GlobalCommandMenu />
+        {showTopHeader ? <AppHeader /> : null}
+      </Suspense>
       <div className={showTopHeader ? "pb-20 md:pb-0" : ""}>
-        <Switch>
+        <Suspense fallback={<RouteLoadingFallback />}>
+          <Switch>
           <Route path="/admin">
             <ProtectedRoute component={Dashboard} adminOnly={true} />
           </Route>
@@ -219,9 +234,10 @@ function Router() {
             </ProtectedRoute>
           </Route>
 
-          <Route path={"/404"} component={NotFound} />
-          <Route component={NotFound} />
-        </Switch>
+            <Route path={"/404"} component={NotFound} />
+            <Route component={NotFound} />
+          </Switch>
+        </Suspense>
       </div>
     </>
   );
@@ -236,7 +252,6 @@ function App() {
             <CartProvider>
               <TooltipProvider>
                 <Toaster />
-                <GlobalCommandMenu />
                 <Router />
               </TooltipProvider>
             </CartProvider>
