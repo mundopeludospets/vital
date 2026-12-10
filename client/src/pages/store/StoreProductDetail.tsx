@@ -1,7 +1,8 @@
 import React, { useState, useEffect } from "react";
-import { useRoute, Link } from "wouter";
+import { useRoute, useLocation, Link } from "wouter";
 import { motion } from "framer-motion";
 import {
+  ArrowLeft,
   ChevronRight,
   Heart,
   ShoppingBag,
@@ -33,6 +34,7 @@ import { HEALTH_SYMPTOMS } from "@shared/recommendations";
 
 export function StoreProductDetail() {
   const [, params] = useRoute("/producto/:id");
+  const [, setLocation] = useLocation();
   const productId = params?.id ? parseInt(params.id) : 0;
 
   const { addItem } = useCart();
@@ -46,6 +48,7 @@ export function StoreProductDetail() {
     setSelectedImage(null);
     setQuantity(1);
     setLightboxOpen(false);
+    window.scrollTo({ top: 0 });
   }, [productId]);
 
   const { data: product, isLoading, error } = trpc.store.getProductById.useQuery(
@@ -120,8 +123,23 @@ export function StoreProductDetail() {
     <StoreLayout>
       <div className="bg-[#F5F9F6] py-8 font-['Manrope']">
         <div className="max-w-7xl mx-auto px-4">
-          {/* Breadcrumb */}
-          <nav className="flex items-center gap-1.5 text-xs text-[#031B03]/60 mb-8">
+          {/* Botón Volver + Breadcrumb */}
+          <div className="flex flex-wrap items-center gap-3 mb-6">
+            <button
+              type="button"
+              onClick={() => {
+                if (window.history.length > 1) {
+                  window.history.back();
+                } else {
+                  setLocation("/catalogo");
+                }
+              }}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white hover:bg-[#EAF6EE] text-[#004B24] border border-[#004B24]/20 text-xs font-bold shadow-xs transition-colors"
+            >
+              <ArrowLeft size={14} />
+              <span>Volver</span>
+            </button>
+            <nav className="flex items-center gap-1.5 text-xs text-[#031B03]/60 overflow-x-auto">
             <Link href="/" className="hover:text-[#004B24] transition-colors">
               Inicio
             </Link>
@@ -143,6 +161,7 @@ export function StoreProductDetail() {
             <ChevronRight size={12} />
             <span className="font-bold text-[#004B24] truncate max-w-xs">{product.name}</span>
           </nav>
+          </div>
 
           {/* Bloque Principal del Producto (Dos Columnas) */}
           <div className="bg-white rounded-3xl p-6 sm:p-10 border border-[#004B24]/10 shadow-xs mb-14">
@@ -494,7 +513,7 @@ export function StoreProductDetail() {
                     </button>
                   </div>
 
-                  <div className="text-xs text-[#031B03]/75 leading-relaxed bg-[#F5F9F6] p-4 rounded-2xl border border-[#004B24]/10">
+                  <div className="text-xs text-[#031B03]/75 leading-relaxed bg-[#F5F9F6] p-4 rounded-2xl border border-[#004B24]/10 whitespace-pre-line">
                     {activeTab === "description" && (
                       <p>{product.description || "Fórmula natural de grado clínico desarrollada para máxima absorción."}</p>
                     )}

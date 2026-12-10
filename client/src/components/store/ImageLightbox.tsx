@@ -1,6 +1,6 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { Link } from "wouter";
+import { useLocation } from "wouter";
 import {
   X,
   ZoomIn,
@@ -38,12 +38,16 @@ export function ImageLightbox({
   onAddToCart,
   onClose,
 }: ImageLightboxProps) {
+  const [, setLocation] = useLocation();
   const [index, setIndex] = useState(initialIndex);
   const [scale, setScale] = useState(1);
   const [offset, setOffset] = useState({ x: 0, y: 0 });
   const [justAdded, setJustAdded] = useState(false);
 
   const stageRef = useRef<HTMLDivElement>(null);
+  const pushedHistoryRef = useRef(false);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
   const pinchStartRef = useRef<{ dist: number; scale: number } | null>(null);
   const panStartRef = useRef<{
     x: number;
@@ -57,6 +61,23 @@ export function ImageLightbox({
 
   const validImages = images.length > 0 ? images : ["/logo.png"];
 
+  const handleManualClose = useCallback(() => {
+    if (pushedHistoryRef.current) {
+      pushedHistoryRef.current = false;
+      window.history.back();
+    }
+    onCloseRef.current();
+  }, []);
+
+  const handleOpenProductPage = useCallback(() => {
+    if (!productId) return;
+    const hadLightboxHistory = pushedHistoryRef.current;
+    pushedHistoryRef.current = false;
+    onCloseRef.current();
+    setLocation(`/producto/${productId}`, { replace: hadLightboxHistory });
+    window.scrollTo({ top: 0 });
+  }, [productId, setLocation]);
+
   useEffect(() => {
     if (isOpen) {
       setIndex(Math.min(Math.max(0, initialIndex), validImages.length - 1));
@@ -65,6 +86,32 @@ export function ImageLightbox({
     }
   }, [isOpen, initialIndex, validImages.length]);
 
+  // Registrar entrada en el historial para que el botón "Atrás" del móvil cierre el visor sin salir de la app
+  useEffect(() => {
+    if (!isOpen) return;
+
+    if (!pushedHistoryRef.current) {
+      window.history.pushState(
+        { ...(window.history.state || {}), __vitaliaLightbox: true },
+        "",
+        window.location.href
+      );
+      pushedHistoryRef.current = true;
+    }
+
+    const handlePopState = () => {
+      if (pushedHistoryRef.current) {
+        pushedHistoryRef.current = false;
+        onCloseRef.current();
+      }
+    };
+
+    window.addEventListener("popstate", handlePopState);
+    return () => {
+      window.removeEventListener("popstate", handlePopState);
+    };
+  }, [isOpen]);
+
   // Bloquear scroll del body y escuchar teclado (Esc / flechas)
   useEffect(() => {
     if (!isOpen) return;
@@ -72,7 +119,7 @@ export function ImageLightbox({
     document.body.style.overflow = "hidden";
 
     const handleKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
+      if (e.key === "Escape") handleManualClose();
       if (e.key === "ArrowLeft" && validImages.length > 1) {
         setIndex((i) => (i - 1 + validImages.length) % validImages.length);
         setScale(1);
@@ -89,7 +136,7 @@ export function ImageLightbox({
       document.body.style.overflow = prevOverflow;
       window.removeEventListener("keydown", handleKey);
     };
-  }, [isOpen, onClose, validImages.length]);
+  }, [isOpen, handleManualClose, validImages.length]);
 
   if (!isOpen) return null;
 
@@ -306,7 +353,7 @@ export function ImageLightbox({
           )}
           <button
             type="button"
-            onClick={onClose}
+            onClick={handleManualClose}
             aria-label="Cerrar vista ampliada"
             className="p-2 rounded-full bg-white/15 hover:bg-white/30 text-white ml-1 transition-colors"
           >
@@ -328,7 +375,7 @@ export function ImageLightbox({
         onWheel={handleWheel}
         onClick={(e) => {
           if (e.target === stageRef.current && scale <= 1) {
-            onClose();
+            handleManualClose();
           }
         }}
         style={{ touchAction: "none" }}
@@ -416,14 +463,14 @@ export function ImageLightbox({
             )}
             <div className="flex items-center gap-2 ml-auto">
               {productId && (
-                <Link
-                  href={`/producto/${productId}`}
-                  onClick={onClose}
+                <button
+                  type="button"
+                  onClick={handleOpenProductPage}
                   className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-white/15 hover:bg-white/25 text-white text-xs font-bold transition-colors"
                 >
                   <ExternalLink size={13} />
                   <span>Ver ficha</span>
-                </Link>
+                </button>
               )}
               {onAddToCart && (
                 <button
